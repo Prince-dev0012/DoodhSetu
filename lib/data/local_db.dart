@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -584,6 +585,7 @@ class LocalDb {
         inserted++;
       }
     });
+    if (inserted > 0) unawaited(SyncService.instance.syncNow());
     return (inserted: inserted, skipped: skipped);
   }
 
@@ -780,6 +782,7 @@ class LocalDb {
         _webCustomers[idx] = customer;
       }
       _queueWebOutbox('customers', customer.id, isNew ? 'INSERT' : 'UPDATE', customer.toMap(), now);
+      unawaited(SyncService.instance.syncNow());
       return;
     }
     final db = await database;
@@ -797,6 +800,7 @@ class LocalDb {
         'created_at': now,
       });
     });
+    unawaited(SyncService.instance.syncNow());
   }
 
   Future<List<Product>> getAllProducts() async {
@@ -848,6 +852,7 @@ class LocalDb {
         _webProducts[idx] = product;
       }
       _queueWebOutbox('products', product.id, isNew ? 'INSERT' : 'UPDATE', product.toMap(), now);
+      unawaited(SyncService.instance.syncNow());
       return;
     }
     final db = await database;
@@ -881,6 +886,7 @@ class LocalDb {
         'created_at': now,
       });
     });
+    unawaited(SyncService.instance.syncNow());
   }
 
   Future<List<Payment>> getPaymentsForCustomer(String customerId) async {
@@ -1001,6 +1007,7 @@ class LocalDb {
       await init();
       _webPayments.add(payment);
       _queueWebOutbox('payments', payment.id, 'INSERT', payment.toMap(), now);
+      unawaited(SyncService.instance.syncNow());
       return;
     }
     final db = await database;
@@ -1014,6 +1021,7 @@ class LocalDb {
         'created_at': now,
       });
     });
+    unawaited(SyncService.instance.syncNow());
   }
 
   Future<List<ReturnEntry>> getRecentReturns({int limit = 50}) async {
@@ -1102,6 +1110,7 @@ class LocalDb {
       await init();
       _webReturns.add(entry);
       _queueWebOutbox('returns_breakage', entry.id, 'INSERT', entry.toMap(), now);
+      unawaited(SyncService.instance.syncNow());
       return;
     }
     final db = await database;
@@ -1115,6 +1124,7 @@ class LocalDb {
         'created_at': now,
       });
     });
+    unawaited(SyncService.instance.syncNow());
   }
 
   /// Resolves append-only corrections so each (customer_id, product_id) returns
@@ -1296,6 +1306,7 @@ class LocalDb {
           }
         }
       }
+      unawaited(SyncService.instance.syncNow());
       return;
     }
     final db = await database;
@@ -1439,5 +1450,6 @@ class LocalDb {
         }
       }
     });
+    unawaited(SyncService.instance.syncNow());
   }
 }
