@@ -176,9 +176,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(totalPrice)}',
       );
     }
-    final baki = _calcBaki(totalPrice, _jama);
     buf.writeln('Jama / જમા: ₹${formatTotalQty(_jama)}');
-    buf.writeln('Baki / બાકી: ₹${formatTotalQty(baki)}');
+    buf.writeln('Baki / બાકી: ₹${formatTotalQty(_baki)}');
     return buf.toString();
   }
 
