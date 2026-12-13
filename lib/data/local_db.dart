@@ -882,6 +882,33 @@ class LocalDb {
     return rows.map(Payment.fromMap).toList();
   }
 
+  Future<Map<String, Payment>> getLastPaymentsByCustomer() async {
+    if (kIsWeb) {
+      await init();
+      final sorted = List<Payment>.from(_webPayments)
+        ..sort((a, b) {
+          final cmp = b.date.compareTo(a.date);
+          return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+        });
+      final map = <String, Payment>{};
+      for (final p in sorted) {
+        map.putIfAbsent(p.customerId, () => p);
+      }
+      return map;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'payments',
+      orderBy: 'date DESC, created_at DESC',
+    );
+    final map = <String, Payment>{};
+    for (final r in rows) {
+      final p = Payment.fromMap(r);
+      map.putIfAbsent(p.customerId, () => p);
+    }
+    return map;
+  }
+
   Future<Map<String, double>> getPaymentTotalsByCustomer() async {
     if (kIsWeb) {
       await init();

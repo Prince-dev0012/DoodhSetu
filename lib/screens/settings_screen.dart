@@ -10,7 +10,6 @@ import '../core/theme.dart';
 import '../core/ui_scale.dart';
 import '../data/local_db.dart';
 import '../data/sync_service.dart';
-import 'dashboard_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -110,24 +109,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // 0) Full Reports Dashboard (Day / Week / Month / Year)
-                SizedBox(
-                  height: 58,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => const DashboardScreen(),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.bar_chart, size: 26),
-                    label: Text(AppStrings.openDashboard),
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
                 // 1) Language selector (Default English, switchable to Gujarati)
                 Container(
                   padding: const EdgeInsets.all(16),

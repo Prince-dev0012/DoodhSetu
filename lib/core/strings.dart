@@ -111,6 +111,8 @@ class AppStrings {
   static String get amount => _t('Amount', 'રકમ');
   static String get lumpSum => _t('Lump Sum', 'એકસાથે');
   static String get perDelivery => _t('Per Delivery', 'ડિલિવરી વખતે');
+  static String get pendingPayment => _t('Pending', 'બાકી');
+  static String get lastPayment => _t('Last', 'છેલ્લું');
   static String get noteOptional => _t('Note (Optional)', 'નોંધ (મરજિયાત)');
   static String get noPayments =>
       _t('No payments yet', 'હજુ કોઈ ચુકવણી નથી');

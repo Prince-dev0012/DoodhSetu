@@ -10,6 +10,7 @@ import '../data/sync_service.dart';
 import '../models/models.dart';
 import 'customer_order_view_screen.dart';
 import 'customers_screen.dart';
+import 'dashboard_screen.dart';
 import 'order_entry_screen.dart';
 import 'payments_screen.dart';
 import 'products_screen.dart';
@@ -308,6 +309,18 @@ class _RegisterScreenState extends State<RegisterScreen>
                   },
                   icon: const Icon(Icons.share, size: 26),
                   label: Text(AppStrings.shareTable),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 58,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _openScreen(const DashboardScreen());
+                  },
+                  icon: const Icon(Icons.bar_chart, size: 26),
+                  label: Text(AppStrings.dashboard),
                 ),
               ),
               const SizedBox(height: 10),

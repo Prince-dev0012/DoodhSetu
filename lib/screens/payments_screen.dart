@@ -6,6 +6,18 @@ import '../core/theme.dart';
 import '../data/local_db.dart';
 import '../models/models.dart';
 
+const String _pendingTag = '[PENDING]';
+
+bool _isPending(Payment p) => (p.note ?? '').startsWith(_pendingTag);
+
+String _cleanNote(String? note) {
+  if (note == null) return '';
+  if (note.startsWith(_pendingTag)) {
+    return note.substring(_pendingTag.length).trim();
+  }
+  return note.trim();
+}
+
 class PaymentsScreen extends StatefulWidget {
   const PaymentsScreen({super.key});
 
@@ -16,6 +28,7 @@ class PaymentsScreen extends StatefulWidget {
 class _PaymentsScreenState extends State<PaymentsScreen> {
   List<Customer> _customers = [];
   Map<String, double> _totalsByCustomer = {};
+  Map<String, Payment> _lastPaymentByCustomer = {};
   bool _loading = true;
 
   @override
@@ -27,10 +40,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   Future<void> _load() async {
     final customers = await LocalDb.instance.getActiveCustomers();
     final totals = await LocalDb.instance.getPaymentTotalsByCustomer();
+    final last = await LocalDb.instance.getLastPaymentsByCustomer();
     if (!mounted) return;
     setState(() {
       _customers = customers;
       _totalsByCustomer = totals;
+      _lastPaymentByCustomer = last;
       _loading = false;
     });
   }
@@ -55,7 +70,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 ? Center(
                     child: Text(
                       AppStrings.noCustomers,
-                      style: const TextStyle(fontSize: 18, color: LedgerColors.inkMuted),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        color: LedgerColors.inkMuted,
+                      ),
                     ),
                   )
                 : ListView.separated(
@@ -65,10 +83,11 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                     itemBuilder: (context, index) {
                       final c = _customers[index];
                       final total = _totalsByCustomer[c.id] ?? 0;
+                      final last = _lastPaymentByCustomer[c.id];
                       return InkWell(
                         onTap: () => _openCustomerPayments(c),
                         child: Container(
-                          constraints: const BoxConstraints(minHeight: 70),
+                          constraints: const BoxConstraints(minHeight: 74),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 12,
@@ -91,10 +110,18 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                       ),
                                     ),
                                     Text(
-                                      AppStrings.customerTypeLabel(c.type),
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        color: LedgerColors.inkMuted,
+                                      last == null
+                                          ? AppStrings.customerTypeLabel(c.type)
+                                          : '${AppStrings.lastPayment}: ${IstDate.formatDisplay(last.date)} — ${formatTotalQty(last.amount)}${_isPending(last) ? ' (${AppStrings.pendingPayment})' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: last != null && _isPending(last)
+                                            ? LedgerColors.terracottaDark
+                                            : LedgerColors.inkMuted,
+                                        fontWeight:
+                                            last != null && _isPending(last)
+                                                ? FontWeight.w700
+                                                : FontWeight.w400,
                                       ),
                                     ),
                                   ],
@@ -149,7 +176,8 @@ class CustomerPaymentsScreen extends StatefulWidget {
 class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
   final _amountCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
-  String _paymentType = 'lump_sum';
+  // 'lump_sum' | 'per_delivery' | 'pending'
+  String _paymentMode = 'lump_sum';
   List<Payment> _payments = [];
   bool _loading = true;
   bool _saving = false;
@@ -181,12 +209,20 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
     if (amount <= 0) return;
 
     setState(() => _saving = true);
+    final rawNote = _noteCtrl.text.trim();
+    final isPending = _paymentMode == 'pending';
+    final note = isPending
+        ? (rawNote.isEmpty ? _pendingTag : '$_pendingTag $rawNote')
+        : rawNote;
+    final dbType =
+        _paymentMode == 'per_delivery' ? 'per_delivery' : 'lump_sum';
+
     await LocalDb.instance.addPayment(
       customerId: widget.customer.id,
       date: IstDate.today(),
       amount: amount,
-      paymentType: _paymentType,
-      note: _noteCtrl.text,
+      paymentType: dbType,
+      note: note,
     );
     _amountCtrl.clear();
     _noteCtrl.clear();
@@ -204,38 +240,70 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final totalReceived = _payments.fold<double>(0, (sum, p) => sum + p.amount);
+    final totalReceived = _payments
+        .where((p) => !_isPending(p))
+        .fold<double>(0, (sum, p) => sum + p.amount);
+    final totalPending = _payments
+        .where(_isPending)
+        .fold<double>(0, (sum, p) => sum + p.amount);
 
     return Scaffold(
       appBar: AppBar(title: Text(AppStrings.displayName(widget.customer.name))),
       body: SafeArea(
         child: Column(
           children: [
-            // Running total received header
+            // Running total received + pending header
             Container(
               width: double.infinity,
               color: LedgerColors.paperTotal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      AppStrings.runningTotal,
-                      style: const TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: LedgerColors.ink,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.runningTotal,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: LedgerColors.ink,
+                          ),
+                        ),
+                        Text(
+                          formatTotalQty(totalReceived),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: LedgerColors.deliveredGreen,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    formatTotalQty(totalReceived),
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: LedgerColors.deliveredGreen,
+                  if (totalPending > 0)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          AppStrings.pendingPayment,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: LedgerColors.terracottaDark,
+                          ),
+                        ),
+                        Text(
+                          formatTotalQty(totalPending),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: LedgerColors.terracottaDark,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
                 ],
               ),
             ),
@@ -274,40 +342,58 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 8,
                     children: [
                       ChoiceChip(
                         label: Text(
                           AppStrings.lumpSum,
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: _paymentType == 'lump_sum'
+                            color: _paymentMode == 'lump_sum'
                                 ? LedgerColors.white
                                 : LedgerColors.ink,
                           ),
                         ),
-                        selected: _paymentType == 'lump_sum',
+                        selected: _paymentMode == 'lump_sum',
                         selectedColor: LedgerColors.terracotta,
                         backgroundColor: LedgerColors.paper,
                         onSelected: (_) =>
-                            setState(() => _paymentType = 'lump_sum'),
+                            setState(() => _paymentMode = 'lump_sum'),
                       ),
                       ChoiceChip(
                         label: Text(
                           AppStrings.perDelivery,
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
-                            color: _paymentType == 'per_delivery'
+                            color: _paymentMode == 'per_delivery'
                                 ? LedgerColors.white
                                 : LedgerColors.ink,
                           ),
                         ),
-                        selected: _paymentType == 'per_delivery',
+                        selected: _paymentMode == 'per_delivery',
                         selectedColor: LedgerColors.terracotta,
                         backgroundColor: LedgerColors.paper,
                         onSelected: (_) =>
-                            setState(() => _paymentType = 'per_delivery'),
+                            setState(() => _paymentMode = 'per_delivery'),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          AppStrings.pendingPayment,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: _paymentMode == 'pending'
+                                ? LedgerColors.white
+                                : LedgerColors.ink,
+                          ),
+                        ),
+                        selected: _paymentMode == 'pending',
+                        selectedColor: LedgerColors.terracottaDark,
+                        backgroundColor: LedgerColors.paper,
+                        onSelected: (_) =>
+                            setState(() => _paymentMode = 'pending'),
                       ),
                     ],
                   ),
@@ -364,9 +450,13 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                           ),
                           itemBuilder: (context, index) {
                             final p = _payments[index];
-                            final typeLabel = p.paymentType == 'per_delivery'
-                                ? AppStrings.perDelivery
-                                : AppStrings.lumpSum;
+                            final pending = _isPending(p);
+                            final typeLabel = pending
+                                ? AppStrings.pendingPayment
+                                : (p.paymentType == 'per_delivery'
+                                    ? AppStrings.perDelivery
+                                    : AppStrings.lumpSum);
+                            final noteText = _cleanNote(p.note);
                             return Container(
                               color: index.isEven
                                   ? LedgerColors.paper
@@ -393,13 +483,16 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                                         Text(
                                           [
                                             typeLabel,
-                                            if (p.note != null &&
-                                                p.note!.isNotEmpty)
-                                              p.note!,
+                                            if (noteText.isNotEmpty) noteText,
                                           ].join('  •  '),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 15,
-                                            color: LedgerColors.inkMuted,
+                                            color: pending
+                                                ? LedgerColors.terracottaDark
+                                                : LedgerColors.inkMuted,
+                                            fontWeight: pending
+                                                ? FontWeight.w700
+                                                : FontWeight.w400,
                                           ),
                                         ),
                                       ],
@@ -407,10 +500,12 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                                   ),
                                   Text(
                                     formatTotalQty(p.amount),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 22,
                                       fontWeight: FontWeight.w800,
-                                      color: LedgerColors.deliveredGreen,
+                                      color: pending
+                                          ? LedgerColors.terracottaDark
+                                          : LedgerColors.deliveredGreen,
                                     ),
                                   ),
                                 ],
