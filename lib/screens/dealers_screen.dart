@@ -35,7 +35,6 @@ class _DealersScreenState extends State<DealersScreen> {
   final TextEditingController _vijayBakiCtrl = TextEditingController();
   final TextEditingController _dluJamaCtrl = TextEditingController();
   final TextEditingController _dluBakiCtrl = TextEditingController();
-  bool _dluManualOverride = false;
 
   bool _loading = true;
   bool _saving = false;
@@ -82,11 +81,10 @@ class _DealersScreenState extends State<DealersScreen> {
     }
     _vijayJamaCtrl.text = vijayJama <= 0 ? '' : formatTotalQty(vijayJama);
     _vijayBakiCtrl.text = vijayBaki <= 0 ? '' : formatTotalQty(vijayBaki);
-    _dluManualOverride = false;
-    final sum = _calcDealersTotal();
-    _dluJamaCtrl.text = sum <= 0 ? '' : formatTotalQty(sum);
-    final net = sum - vijayJama;
-    _dluBakiCtrl.text = net == 0 ? '' : formatTotalQty(net);
+    final savedDluJama = (day['dlu_jama'] as double?) ?? 0;
+    final savedDluBaki = (day['dlu_baki'] as double?) ?? 0;
+    _dluJamaCtrl.text = savedDluJama <= 0 ? '' : formatTotalQty(savedDluJama);
+    _dluBakiCtrl.text = savedDluBaki <= 0 ? '' : formatTotalQty(savedDluBaki);
 
     if (!mounted) return;
     setState(() {
@@ -97,15 +95,6 @@ class _DealersScreenState extends State<DealersScreen> {
 
   double _parse(TextEditingController c) =>
       double.tryParse(c.text.trim()) ?? 0;
-
-  void _syncDluAuto() {
-    if (_dluManualOverride) return;
-    final dt = _calcDealersTotal();
-    final vj = _parse(_vijayJamaCtrl);
-    _dluJamaCtrl.text = dt <= 0 ? '' : formatTotalQty(dt);
-    final net = dt - vj;
-    _dluBakiCtrl.text = net == 0 ? '' : formatTotalQty(net);
-  }
 
   double _calcDealersTotal() {
     double sum = 0;
@@ -215,6 +204,8 @@ class _DealersScreenState extends State<DealersScreen> {
       isoDate: _selectedDate,
       amounts: amounts,
       notes: notes,
+      dluJama: _parse(_dluJamaCtrl),
+      dluBaki: _parse(_dluBakiCtrl),
       vijayJama: _parse(_vijayJamaCtrl),
       vijayBaki: _parse(_vijayBakiCtrl),
     );
@@ -244,15 +235,19 @@ class _DealersScreenState extends State<DealersScreen> {
       );
     }
     final dealersTotal = _calcDealersTotal();
+    final dluJama = _parse(_dluJamaCtrl);
+    final dluBaki = _parse(_dluBakiCtrl);
+    final dluTotal = dluJama - dluBaki;
     final vijayJama = _parse(_vijayJamaCtrl);
     final vijayBaki = _parse(_vijayBakiCtrl);
-    final dluNet = dealersTotal - vijayJama;
     buf.writeln('--------------------');
-    buf.writeln('DLU Jama (Total / કુલ ડીલર): ₹${formatTotalQty(dealersTotal)}');
-    buf.writeln('Vijay Jama / વિજય જમા: -₹${formatTotalQty(vijayJama)}');
-    buf.writeln('DLU Net / DLU બાકી: ₹${formatTotalQty(dluNet)}');
+    buf.writeln('${AppStrings.dealersTotal}: ₹${formatTotalQty(dealersTotal)}');
+    buf.writeln('DLU ${AppStrings.jama}: ₹${formatTotalQty(dluJama)}');
+    buf.writeln('DLU ${AppStrings.baki}: ₹${formatTotalQty(dluBaki)}');
+    buf.writeln('DLU Total (Jama - Baki): ₹${formatTotalQty(dluTotal)}');
     buf.writeln('--------------------');
-    buf.writeln('Vijay Baki / વિજય બાકી: ₹${formatTotalQty(vijayBaki)}');
+    buf.writeln('Vijay ${AppStrings.jama}: ₹${formatTotalQty(vijayJama)}');
+    buf.writeln('Vijay ${AppStrings.baki}: ₹${formatTotalQty(vijayBaki)}');
     return buf.toString();
   }
 
@@ -261,9 +256,8 @@ class _DealersScreenState extends State<DealersScreen> {
     final today = IstDate.today();
     final yesterday = IstDate.yesterday();
     final dealersTotal = _calcDealersTotal();
-    final vijayJama = _parse(_vijayJamaCtrl);
+    final dluTotal = _parse(_dluJamaCtrl) - _parse(_dluBakiCtrl);
     final vijayBaki = _parse(_vijayBakiCtrl);
-    final dluNet = dealersTotal - vijayJama;
 
     return Scaffold(
       appBar: AppBar(
@@ -428,7 +422,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                     ),
-                                    onChanged: (_) => setState(_syncDluAuto),
+                                    onChanged: (_) => setState(() {}),
                                   ),
                                 ),
                               ],
@@ -492,7 +486,30 @@ class _DealersScreenState extends State<DealersScreen> {
 
                         const SizedBox(height: 16),
 
-                        // DLU Calculation Box
+                        // Dealers Total Box
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: LedgerColors.paperTotal,
+                            border: Border.all(
+                              color: LedgerColors.gridLineStrong,
+                              width: 1.8,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: _CalcRow(
+                            label: AppStrings.dealersTotal,
+                            value: '₹${formatTotalQty(dealersTotal)}',
+                            color: LedgerColors.ink,
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // DLU Box (separate manual Jama & Baki -> Total = Jama - Baki)
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -520,11 +537,14 @@ class _DealersScreenState extends State<DealersScreen> {
                                   Expanded(
                                     child: TextField(
                                       controller: _dluJamaCtrl,
-                                      keyboardType: TextInputType.text,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
                                       style: const TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.w800,
-                                        color: LedgerColors.ink,
+                                        color: LedgerColors.deliveredGreen,
                                       ),
                                       decoration: InputDecoration(
                                         labelText: 'DLU ${AppStrings.jama}',
@@ -536,25 +556,21 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) {
-                                        _dluManualOverride = true;
-                                        final dj = _parse(_dluJamaCtrl);
-                                        final vj = _parse(_vijayJamaCtrl);
-                                        _dluBakiCtrl.text =
-                                            formatTotalQty(dj - vj);
-                                        setState(() {});
-                                      },
+                                      onChanged: (_) => setState(() {}),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: TextField(
                                       controller: _dluBakiCtrl,
-                                      keyboardType: TextInputType.text,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
                                       style: const TextStyle(
                                         fontSize: 20,
-                                        fontWeight: FontWeight.w900,
-                                        color: LedgerColors.deliveredGreen,
+                                        fontWeight: FontWeight.w800,
+                                        color: LedgerColors.terracottaDark,
                                       ),
                                       decoration: InputDecoration(
                                         labelText: 'DLU ${AppStrings.baki}',
@@ -566,19 +582,16 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) {
-                                        _dluManualOverride = true;
-                                        setState(() {});
-                                      },
+                                      onChanged: (_) => setState(() {}),
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 8),
                               _CalcRow(
-                                label: '${AppStrings.dealersTotal} − Vijay ${AppStrings.jama}',
-                                value: '₹${formatTotalQty(dluNet)}',
-                                color: LedgerColors.terracottaDark,
+                                label: 'DLU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki})',
+                                value: '₹${formatTotalQty(dluTotal)}',
+                                color: LedgerColors.ink,
                               ),
                             ],
                           ),
@@ -624,7 +637,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                         color: LedgerColors.terracottaDark,
                                       ),
                                       decoration: InputDecoration(
-                                        labelText: 'Vijay ${AppStrings.jama} (−DLU)',
+                                        labelText: 'Vijay ${AppStrings.jama}',
                                         prefixText: '₹',
                                         filled: true,
                                         fillColor: LedgerColors.white,
@@ -633,7 +646,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) => setState(_syncDluAuto),
+                                      onChanged: (_) => setState(() {}),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -659,7 +672,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) => setState(_syncDluAuto),
+                                      onChanged: (_) => setState(() {}),
                                     ),
                                   ),
                                 ],

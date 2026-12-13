@@ -36,9 +36,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   Map<String, Map<String, DailyOrderEntry>> _orderMap = {};
   // productId -> live column total
   Map<String, double> _totals = {};
-  // productId -> piece price (defaults to 50 until user edits in Products)
-  Map<String, double> _productPrices = {};
-  // customerId -> row total price, daily Jama, and Baki (including extra pending)
+  // customerId -> daily Jama and Baki (including extra pending)
   Map<String, double> _rowJama = {};
   Map<String, double> _rowBaki = {};
   double _grandJamaTotal = 0;
@@ -126,7 +124,6 @@ class _RegisterScreenState extends State<RegisterScreen>
     final allProducts = await LocalDb.instance.getAllProducts();
     final allCustomers = await LocalDb.instance.getAllCustomers();
     final orders = await LocalDb.instance.getEffectiveOrdersForDate(_selectedDate);
-    final prices = await LocalPrefs.getProductPrices();
     final dayPayments =
         await LocalDb.instance.getPaymentsForRange(_selectedDate, _selectedDate);
     final payBreakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
@@ -156,7 +153,6 @@ class _RegisterScreenState extends State<RegisterScreen>
 
     final orderMap = <String, Map<String, DailyOrderEntry>>{};
     final totals = <String, double>{for (final p in products) p.id: 0};
-    final rowPriceTotals = <String, double>{};
     final rowJama = <String, double>{};
     final rowBaki = <String, double>{};
     double grandJamaTotal = 0;
@@ -167,10 +163,6 @@ class _RegisterScreenState extends State<RegisterScreen>
       if (totals.containsKey(entry.productId)) {
         totals[entry.productId] = (totals[entry.productId] ?? 0) + entry.quantity;
       }
-      final unitPrice = prices[entry.productId] ?? 50.0;
-      final linePrice = entry.quantity * unitPrice;
-      rowPriceTotals[entry.customerId] =
-          (rowPriceTotals[entry.customerId] ?? 0) + linePrice;
     }
 
     for (final p in dayPayments) {
@@ -179,7 +171,12 @@ class _RegisterScreenState extends State<RegisterScreen>
     }
 
     for (final c in customers) {
-      final orderTotal = rowPriceTotals[c.id] ?? 0;
+      final custPrices = await LocalPrefs.getCustomerProductPrices(c.id);
+      double orderTotal = 0;
+      final cOrders = orderMap[c.id] ?? {};
+      for (final e in cOrders.values) {
+        orderTotal += e.quantity * (custPrices[e.productId] ?? 0.0);
+      }
       final jama = rowJama[c.id] ?? 0;
       final extraPending = payBreakdown[c.id]?.pending ?? 0;
       final dailyBaki = orderTotal - jama;
@@ -200,7 +197,6 @@ class _RegisterScreenState extends State<RegisterScreen>
       _customers = customers;
       _orderMap = orderMap;
       _totals = totals;
-      _productPrices = prices;
       _rowJama = rowJama;
       _rowBaki = rowBaki;
       _grandJamaTotal = grandJamaTotal;
@@ -716,19 +712,18 @@ class _RegisterScreenState extends State<RegisterScreen>
                                       height: 1.1,
                                     ),
                                   ),
-                                  Text(
-                                    product.brand.isNotEmpty
-                                        ? product.brand
-                                        : '₹${formatTotalQty(_productPrices[product.id] ?? 50)}',
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: (headerFont - 2).clamp(10.0, 18.0),
-                                      fontWeight: FontWeight.w600,
-                                      color: LedgerColors.terracottaDark,
+                                  if (product.brand.isNotEmpty)
+                                    Text(
+                                      product.brand,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: (headerFont - 2).clamp(10.0, 18.0),
+                                        fontWeight: FontWeight.w600,
+                                        color: LedgerColors.terracottaDark,
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             );

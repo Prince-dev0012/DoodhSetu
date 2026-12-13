@@ -34,6 +34,40 @@ class LocalPrefs {
     await LocalDb.instance.setMeta(_pricesKey, jsonEncode(map));
   }
 
+  // Per-customer, per-product negotiated price (not shown in main table)
+  static const _custProdPricesPrefix = 'cust_prod_prices_';
+
+  static Future<Map<String, double>> getCustomerProductPrices(
+    String customerId,
+  ) async {
+    final raw =
+        await LocalDb.instance.getMeta('$_custProdPricesPrefix$customerId');
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, (v as num).toDouble()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setCustomerProductPrice(
+    String customerId,
+    String productId,
+    double price,
+  ) async {
+    final map = await getCustomerProductPrices(customerId);
+    if (price <= 0) {
+      map.remove(productId);
+    } else {
+      map[productId] = price;
+    }
+    await LocalDb.instance.setMeta(
+      '$_custProdPricesPrefix$customerId',
+      jsonEncode(map),
+    );
+  }
+
   static Future<Map<String, String>> getCustomerPayTypes() async {
     final raw = await LocalDb.instance.getMeta(_custPayTypeKey);
     if (raw == null || raw.isEmpty) return {};
@@ -106,6 +140,8 @@ class LocalPrefs {
       return {
         'amounts': rawAmounts.map((k, v) => MapEntry(k, (v as num).toDouble())),
         'notes': rawNotes.map((k, v) => MapEntry(k, v.toString())),
+        'dlu_jama': ((m['dlu_jama'] as num?) ?? 0).toDouble(),
+        'dlu_baki': ((m['dlu_baki'] as num?) ?? 0).toDouble(),
         'vijay_jama': ((m['vijay_jama'] as num?) ?? 0).toDouble(),
         'vijay_baki': ((m['vijay_baki'] as num?) ?? 0).toDouble(),
       };
@@ -113,6 +149,8 @@ class LocalPrefs {
       return {
         'amounts': <String, double>{},
         'notes': <String, String>{},
+        'dlu_jama': 0.0,
+        'dlu_baki': 0.0,
         'vijay_jama': 0.0,
         'vijay_baki': 0.0,
       };
@@ -123,12 +161,16 @@ class LocalPrefs {
     required String isoDate,
     required Map<String, double> amounts,
     required Map<String, String> notes,
+    double dluJama = 0,
+    double dluBaki = 0,
     required double vijayJama,
     required double vijayBaki,
   }) async {
     final payload = {
       'amounts': amounts,
       'notes': notes,
+      'dlu_jama': dluJama,
+      'dlu_baki': dluBaki,
       'vijay_jama': vijayJama,
       'vijay_baki': vijayBaki,
     };

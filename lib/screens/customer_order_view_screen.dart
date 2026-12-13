@@ -64,7 +64,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       widget.customer.id,
       widget.date,
     );
-    final prices = await LocalPrefs.getProductPrices();
+    final prices =
+        await LocalPrefs.getCustomerProductPrices(widget.customer.id);
     final jama = await LocalDb.instance.getDailyJamaForCustomer(
       widget.customer.id,
       widget.date,
@@ -73,7 +74,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     final extraPending = breakdown[widget.customer.id]?.pending ?? 0;
     final orderTotal = widget.products.fold<double>(
       0,
-      (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 50.0)),
+      (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),
     );
     final dailyBaki = orderTotal - jama;
     final baki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
@@ -91,7 +92,27 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     });
   }
 
-  double _unitPrice(String productId) => _prices[productId] ?? 50.0;
+  double _unitPrice(String productId) => _prices[productId] ?? 0.0;
+
+  Future<void> _editCustomerProductPrice(Product product) async {
+    final current = _unitPrice(product.id);
+    final val = await showDialog<double>(
+      context: context,
+      builder: (_) => _ProductPriceDialog(
+        title:
+            '${AppStrings.displayName(product.name)} (${AppStrings.displayName(widget.customer.name)})',
+        initialPrice: current,
+      ),
+    );
+    if (val == null) return;
+    await LocalPrefs.setCustomerProductPrice(
+      widget.customer.id,
+      product.id,
+      val,
+    );
+    _changed = true;
+    await _load();
+  }
 
   double _calcOrderTotal() {
     return widget.products.fold<double>(
@@ -296,70 +317,75 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                               final p = orderedProducts[index];
                               final qty = _orders[p.id]?.quantity ?? 0;
                               final linePrice = qty * _unitPrice(p.id);
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: index.isEven
-                                      ? LedgerColors.paper
-                                      : LedgerColors.paperAlt,
-                                  border: const Border(
-                                    bottom: BorderSide(
-                                      color: LedgerColors.gridLine,
+                              return InkWell(
+                                onTap: () => _editCustomerProductPrice(p),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: index.isEven
+                                        ? LedgerColors.paper
+                                        : LedgerColors.paperAlt,
+                                    border: const Border(
+                                      bottom: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            AppStrings.displayName(p.name),
-                                            style: const TextStyle(
-                                              fontSize: 19,
-                                              fontWeight: FontWeight.w700,
-                                              color: LedgerColors.ink,
-                                            ),
-                                          ),
-                                          if (p.brand.isNotEmpty)
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
                                             Text(
-                                              p.brand,
+                                              AppStrings.displayName(p.name),
                                               style: const TextStyle(
-                                                fontSize: 15,
+                                                fontSize: 19,
+                                                fontWeight: FontWeight.w700,
+                                                color: LedgerColors.ink,
+                                              ),
+                                            ),
+                                            Text(
+                                              [
+                                                if (p.brand.isNotEmpty) p.brand,
+                                                '₹${formatTotalQty(_unitPrice(p.id))}/${AppStrings.unitLabel('piece')}',
+                                              ].join(' • '),
+                                              style: const TextStyle(
+                                                fontSize: 14,
                                                 color: LedgerColors.inkMuted,
                                               ),
                                             ),
+                                          ],
+                                        ),
+                                      ),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
+                                            style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
+                                              color: LedgerColors.ink,
+                                            ),
+                                          ),
+                                          Text(
+                                            '₹${formatTotalQty(linePrice)}',
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                              color: LedgerColors.terracottaDark,
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                    ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
-                                          style: const TextStyle(
-                                            fontSize: 18,
-                                            fontWeight: FontWeight.w800,
-                                            color: LedgerColors.ink,
-                                          ),
-                                        ),
-                                        Text(
-                                          '₹${formatTotalQty(linePrice)}',
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: LedgerColors.terracottaDark,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               );
                             }),
@@ -532,6 +558,72 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                 ),
         ),
       ),
+    );
+  }
+}
+
+class _ProductPriceDialog extends StatefulWidget {
+  final String title;
+  final double initialPrice;
+
+  const _ProductPriceDialog({
+    required this.title,
+    required this.initialPrice,
+  });
+
+  @override
+  State<_ProductPriceDialog> createState() => _ProductPriceDialogState();
+}
+
+class _ProductPriceDialogState extends State<_ProductPriceDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialPrice <= 0 ? '' : formatTotalQty(widget.initialPrice),
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: LedgerColors.paper,
+      title: Text(
+        widget.title,
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          color: LedgerColors.ink,
+        ),
+      ),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        decoration: InputDecoration(
+          labelText: AppStrings.pricePerPiece,
+          prefixText: '₹',
+          filled: true,
+          fillColor: LedgerColors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(AppStrings.close),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final p = double.tryParse(_ctrl.text.trim()) ?? 0;
+            Navigator.of(context).pop(p < 0 ? 0.0 : p);
+          },
+          child: Text(AppStrings.save),
+        ),
+      ],
     );
   }
 }

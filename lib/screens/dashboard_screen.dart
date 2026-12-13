@@ -315,10 +315,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildDealerNotesSection() {
     final amounts = (_dealerDay['amounts'] as Map<String, double>?) ?? {};
     final notes = (_dealerDay['notes'] as Map<String, String>?) ?? {};
+    final dluJama = (_dealerDay['dlu_jama'] as double?) ?? 0;
+    final dluBaki = (_dealerDay['dlu_baki'] as double?) ?? 0;
+    final dluTotal = dluJama - dluBaki;
     final vijayJama = (_dealerDay['vijay_jama'] as double?) ?? 0;
     final vijayBaki = (_dealerDay['vijay_baki'] as double?) ?? 0;
     final dealersTotal = amounts.values.fold<double>(0, (s, v) => s + v);
-    final dluNet = dealersTotal - vijayJama;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -374,7 +376,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           Text(
-            '${AppStrings.dluNet}: ₹${formatTotalQty(dluNet)}',
+            'DLU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki}): ₹${formatTotalQty(dluTotal)}',
             style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w900,
