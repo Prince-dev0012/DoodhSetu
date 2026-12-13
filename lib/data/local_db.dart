@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/date_utils.dart';
 import '../models/models.dart';
+import 'sync_service.dart';
 
 class LocalDb {
   LocalDb._();
@@ -35,7 +36,10 @@ class LocalDb {
     if (kIsWeb) {
       if (!_webInitialized) {
         _webDeviceId = _uuid.v4();
-        _seedWebSampleData();
+        // Only seed fake sample rows when running without Supabase (.env).
+        if (!SyncService.instance.isConfigured) {
+          _seedWebSampleData();
+        }
         _webInitialized = true;
       }
       return;
@@ -251,7 +255,10 @@ class LocalDb {
     final deviceId = _uuid.v4();
     await db.insert('sync_meta', {'key': 'device_id', 'value': deviceId});
 
-    await _seedSampleData(db, deviceId);
+    // Only seed fake sample rows when running without Supabase (.env).
+    if (!SyncService.instance.isConfigured) {
+      await _seedSampleData(db, deviceId);
+    }
   }
 
   Future<String?> getMeta(String key) async {
