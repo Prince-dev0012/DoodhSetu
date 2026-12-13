@@ -215,11 +215,8 @@ declare
   v_today date := public.today_ist();
 begin
   if tg_op = 'INSERT' then
-    if new.date < v_today and new.correction_of_id is null then
-      raise exception
-        'Cannot insert a new original entry for past date % (today is %). Use correction_of_id for append-only corrections.',
-        new.date, v_today;
-    end if;
+    -- Allow inserting a missed entry on a past date (append-only);
+    -- UPDATE/DELETE on past-dated rows remains strictly blocked below.
     return new;
   end if;
 
