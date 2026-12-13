@@ -124,56 +124,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    AppStrings.paymentType,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: LedgerColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: Text(
-                          AppStrings.lumpSum,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: payType == 'lump_sum'
-                                ? LedgerColors.white
-                                : LedgerColors.ink,
-                          ),
-                        ),
-                        selected: payType == 'lump_sum',
-                        selectedColor: LedgerColors.terracotta,
-                        backgroundColor: LedgerColors.paperHeader,
-                        onSelected: (_) =>
-                            setSheetState(() => payType = 'lump_sum'),
-                      ),
-                      ChoiceChip(
-                        label: Text(
-                          AppStrings.perDelivery,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: payType == 'per_delivery'
-                                ? LedgerColors.white
-                                : LedgerColors.ink,
-                          ),
-                        ),
-                        selected: payType == 'per_delivery',
-                        selectedColor: LedgerColors.terracotta,
-                        backgroundColor: LedgerColors.paperHeader,
-                        onSelected: (_) =>
-                            setSheetState(() => payType = 'per_delivery'),
-                      ),
-                    ],
-                  ),
                   if (isEdit) ...[
                     const SizedBox(height: 12),
                     TextField(

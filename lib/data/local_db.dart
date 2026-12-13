@@ -938,6 +938,141 @@ class LocalDb {
     return map;
   }
 
+  /// Sets (creates or updates) the single daily `Jama` (paid) entry for a
+  /// customer on a given date, synced live with the `payments` table.
+  Future<void> setDailyJama({
+    required String customerId,
+    required String date,
+    required double amount,
+  }) async {
+    final now = IstDate.nowIsoUtc();
+    if (kIsWeb) {
+      await init();
+      final idx = _webPayments.indexWhere(
+        (p) =>
+            p.customerId == customerId &&
+            p.date == date &&
+            !(p.note ?? '').startsWith('[PENDING]'),
+      );
+      if (amount <= 0) {
+        if (idx != -1) _webPayments.removeAt(idx);
+        return;
+      }
+      if (idx != -1) {
+        final old = _webPayments[idx];
+        final updated = Payment(
+          id: old.id,
+          customerId: customerId,
+          date: date,
+          amount: amount,
+          note: 'Jama',
+          paymentType: 'per_delivery',
+          createdAt: old.createdAt,
+          updatedAt: now,
+        );
+        _webPayments[idx] = updated;
+        _queueWebOutbox('payments', updated.id, 'UPDATE', updated.toMap(), now);
+      } else {
+        final created = Payment(
+          id: _uuid.v4(),
+          customerId: customerId,
+          date: date,
+          amount: amount,
+          note: 'Jama',
+          paymentType: 'per_delivery',
+          createdAt: now,
+          updatedAt: now,
+        );
+        _webPayments.add(created);
+        _queueWebOutbox('payments', created.id, 'INSERT', created.toMap(), now);
+      }
+      unawaited(SyncService.instance.syncNow());
+      return;
+    }
+
+    final db = await database;
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        'payments',
+        where:
+            "customer_id = ? AND date = ? AND (note IS NULL OR note NOT LIKE '[PENDING]%')",
+        whereArgs: [customerId, date],
+        orderBy: 'created_at ASC',
+        limit: 1,
+      );
+      if (amount <= 0) {
+        for (final row in existing) {
+          final id = row['id'] as String;
+          await txn.delete('payments', where: 'id = ?', whereArgs: [id]);
+          await txn.insert('sync_outbox', {
+            'table_name': 'payments',
+            'record_id': id,
+            'operation': 'DELETE',
+            'payload_json': jsonEncode({'id': id}),
+            'created_at': now,
+          });
+        }
+        return;
+      }
+      if (existing.isNotEmpty) {
+        final old = Payment.fromMap(existing.first);
+        final updated = Payment(
+          id: old.id,
+          customerId: customerId,
+          date: date,
+          amount: amount,
+          note: 'Jama',
+          paymentType: 'per_delivery',
+          createdAt: old.createdAt,
+          updatedAt: now,
+        );
+        await txn.update(
+          'payments',
+          updated.toMap(),
+          where: 'id = ?',
+          whereArgs: [old.id],
+        );
+        await txn.insert('sync_outbox', {
+          'table_name': 'payments',
+          'record_id': updated.id,
+          'operation': 'UPDATE',
+          'payload_json': jsonEncode(updated.toMap()),
+          'created_at': now,
+        });
+      } else {
+        final created = Payment(
+          id: _uuid.v4(),
+          customerId: customerId,
+          date: date,
+          amount: amount,
+          note: 'Jama',
+          paymentType: 'per_delivery',
+          createdAt: now,
+          updatedAt: now,
+        );
+        await txn.insert('payments', created.toMap());
+        await txn.insert('sync_outbox', {
+          'table_name': 'payments',
+          'record_id': created.id,
+          'operation': 'INSERT',
+          'payload_json': jsonEncode(created.toMap()),
+          'created_at': now,
+        });
+      }
+    });
+    unawaited(SyncService.instance.syncNow());
+  }
+
+  /// Sum of non-pending `Jama` payments for one customer on one date.
+  Future<double> getDailyJamaForCustomer(String customerId, String date) async {
+    final list = await getPaymentsForRange(date, date);
+    return list
+        .where((p) =>
+            p.customerId == customerId &&
+            !(p.note ?? '').startsWith('[PENDING]'))
+        .fold<double>(0, (s, p) => s + p.amount);
+  }
+
   Future<Map<String, ({double received, double pending})>>
       getPaymentBreakdownByCustomer() async {
     bool isPendingNote(String? note) => (note ?? '').startsWith('[PENDING]');

@@ -118,6 +118,9 @@ class AppStrings {
   static String get priceRequired =>
       _t('Enter a valid price (> 0)', 'સાચો ભાવ લખો (> 0)');
   static String get totalPriceCol => _t('Total ₹', 'કુલ ₹');
+  static String get jama => _t('Jama', 'જમા');
+  static String get baki => _t('Baki', 'બાકી');
+  static String get saveJama => _t('Save Jama', 'જમા સાચવો');
   static String get paymentType => _t('Payment Type', 'ચુકવણી પ્રકાર');
   static String get savePaid => _t('Save Paid', 'જમા સાચવો');
   static String get addToPending => _t('Add to Pending', 'બાકીમાં ઉમેરો');

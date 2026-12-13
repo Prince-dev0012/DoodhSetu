@@ -131,7 +131,7 @@ class _OrderEntryScreenState extends State<OrderEntryScreen> {
     );
 
     if (!mounted) return;
-    Navigator.of(context).pop(true);
+    Navigator.of(context).pop(widget.initialCustomer == null ? customer : true);
   }
 
   @override

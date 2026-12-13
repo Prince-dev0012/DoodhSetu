@@ -39,9 +39,13 @@ class _RegisterScreenState extends State<RegisterScreen>
   Map<String, double> _totals = {};
   // productId -> piece price (defaults to 50 until user edits in Products)
   Map<String, double> _productPrices = {};
-  // customerId -> row total price
+  // customerId -> row total price, daily Jama, and Baki (including extra pending)
   Map<String, double> _rowPriceTotals = {};
+  Map<String, double> _rowJama = {};
+  Map<String, double> _rowBaki = {};
   double _grandPriceTotal = 0;
+  double _grandJamaTotal = 0;
+  double _grandBakiTotal = 0;
 
   // Synchronized scroll controllers for pinned header, pinned name column,
   // scrollable body, and pinned TOTAL row.
@@ -123,25 +127,39 @@ class _RegisterScreenState extends State<RegisterScreen>
     final allCustomers = await LocalDb.instance.getAllCustomers();
     final orders = await LocalDb.instance.getEffectiveOrdersForDate(_selectedDate);
     final prices = await LocalPrefs.getProductPrices();
+    final dayPayments =
+        await LocalDb.instance.getPaymentsForRange(_selectedDate, _selectedDate);
+    final payBreakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
 
     final orderedProductIds =
         orders.where((e) => e.quantity > 0).map((e) => e.productId).toSet();
     final orderedCustomerIds =
         orders.where((e) => e.quantity > 0).map((e) => e.customerId).toSet();
+    final pendingCustomerIds = payBreakdown.entries
+        .where((e) => e.value.pending > 0)
+        .map((e) => e.key)
+        .toSet();
 
     // Always show active items, PLUS any deactivated/removed customer or
-    // product that has a stored order on this date so history is preserved.
+    // product that has a stored order or pending balance so history is safe.
     final products = allProducts
         .where((p) => p.active || orderedProductIds.contains(p.id))
         .toList();
     final customers = allCustomers
-        .where((c) => c.active || orderedCustomerIds.contains(c.id))
+        .where((c) =>
+            c.active ||
+            orderedCustomerIds.contains(c.id) ||
+            pendingCustomerIds.contains(c.id))
         .toList();
 
     final orderMap = <String, Map<String, DailyOrderEntry>>{};
     final totals = <String, double>{for (final p in products) p.id: 0};
     final rowPriceTotals = <String, double>{};
+    final rowJama = <String, double>{};
+    final rowBaki = <String, double>{};
     double grandPriceTotal = 0;
+    double grandJamaTotal = 0;
+    double grandBakiTotal = 0;
 
     for (final entry in orders) {
       orderMap.putIfAbsent(entry.customerId, () => {})[entry.productId] = entry;
@@ -155,6 +173,22 @@ class _RegisterScreenState extends State<RegisterScreen>
       grandPriceTotal += linePrice;
     }
 
+    for (final p in dayPayments) {
+      if ((p.note ?? '').startsWith('[PENDING]')) continue;
+      rowJama[p.customerId] = (rowJama[p.customerId] ?? 0) + p.amount;
+    }
+
+    for (final c in customers) {
+      final orderTotal = rowPriceTotals[c.id] ?? 0;
+      final jama = rowJama[c.id] ?? 0;
+      final extraPending = payBreakdown[c.id]?.pending ?? 0;
+      final dailyBaki = orderTotal - jama;
+      final baki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
+      rowBaki[c.id] = baki;
+      grandJamaTotal += jama;
+      grandBakiTotal += baki;
+    }
+
     if (!mounted) return;
     setState(() {
       _products = products;
@@ -163,7 +197,11 @@ class _RegisterScreenState extends State<RegisterScreen>
       _totals = totals;
       _productPrices = prices;
       _rowPriceTotals = rowPriceTotals;
+      _rowJama = rowJama;
+      _rowBaki = rowBaki;
       _grandPriceTotal = grandPriceTotal;
+      _grandJamaTotal = grandJamaTotal;
+      _grandBakiTotal = grandBakiTotal;
       _loading = false;
     });
   }
@@ -178,7 +216,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   }
 
   Future<void> _openOrderEntry({Customer? customer}) async {
-    final saved = await Navigator.of(context).push<bool>(
+    final result = await Navigator.of(context).push<Object?>(
       MaterialPageRoute(
         builder: (_) => OrderEntryScreen(
           date: _selectedDate,
@@ -188,7 +226,11 @@ class _RegisterScreenState extends State<RegisterScreen>
         ),
       ),
     );
-    if (saved == true) {
+    if (result is Customer) {
+      await _loadData();
+      if (!mounted) return;
+      await _openCustomerView(result);
+    } else if (result == true) {
       await _loadData();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -613,7 +655,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   Widget _buildRegisterTable() {
     final nameColW = 166.0 * _zoom;
     final prodColW = 114.0 * _zoom;
-    final totalColW = 118.0 * _zoom;
+    final totalColW = 110.0 * _zoom;
     final headerH = 74.0 * _zoom;
     final rowH = 60.0 * _zoom;
     final totalH = 64.0 * _zoom;
@@ -621,7 +663,8 @@ class _RegisterScreenState extends State<RegisterScreen>
     final totalFont = (23.0 * _zoom).clamp(16.0, 36.0);
     final nameFont = (17.0 * _zoom).clamp(13.0, 26.0);
     final headerFont = (15.0 * _zoom).clamp(11.0, 22.0);
-    final totalGridW = (prodColW * _products.length) + totalColW;
+    // Product columns + Total ₹ + Jama + Baki
+    final totalGridW = (prodColW * _products.length) + (totalColW * 3);
 
     return GestureDetector(
       onScaleStart: (_) => _baseZoom = _zoom,
@@ -719,7 +762,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                               ),
                             );
                           }),
-                          // End Total (Price) column header
+                          // End Total (Price) + Jama + Baki column headers
                           Container(
                             width: totalColW,
                             height: headerH,
@@ -728,11 +771,53 @@ class _RegisterScreenState extends State<RegisterScreen>
                               color: LedgerColors.paperTotal,
                               border: Border(
                                 left: BorderSide(color: LedgerColors.gridLineStrong, width: 1.8),
+                                right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
                                 bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
                               ),
                             ),
                             child: Text(
                               AppStrings.totalPriceCol,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: headerFont + 1,
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.ink,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: headerH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
+                                bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
+                              ),
+                            ),
+                            child: Text(
+                              AppStrings.jama,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: headerFont + 1,
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.deliveredGreen,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: headerH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
+                              ),
+                            ),
+                            child: Text(
+                              AppStrings.baki,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: headerFont + 1,
@@ -860,7 +945,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   ),
                                 );
                               }),
-                              // End Total (Price) cell for this customer row
+                              // End Total ₹ + Jama + Baki cells
                               InkWell(
                                 onTap: () => _openCustomerView(customer),
                                 child: Container(
@@ -874,6 +959,10 @@ class _RegisterScreenState extends State<RegisterScreen>
                                         color: LedgerColors.gridLineStrong,
                                         width: 1.8,
                                       ),
+                                      right: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
                                       bottom: BorderSide(
                                         color: LedgerColors.gridLine,
                                         width: 1.2,
@@ -883,7 +972,71 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   child: Text(
                                     rowPrice <= 0 ? '' : '₹${formatTotalQty(rowPrice)}',
                                     style: TextStyle(
-                                      fontSize: (qtyFont - 2).clamp(13.0, 28.0),
+                                      fontSize: (qtyFont - 2).clamp(13.0, 26.0),
+                                      fontWeight: FontWeight.w800,
+                                      color: LedgerColors.ink,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => _openCustomerView(customer),
+                                child: Container(
+                                  width: totalColW,
+                                  height: rowH,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: LedgerColors.paperTotal,
+                                    border: Border(
+                                      right: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
+                                      bottom: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (_rowJama[customer.id] ?? 0) <= 0
+                                        ? ''
+                                        : '₹${formatTotalQty(_rowJama[customer.id]!)}',
+                                    style: TextStyle(
+                                      fontSize: (qtyFont - 2).clamp(13.0, 26.0),
+                                      fontWeight: FontWeight.w800,
+                                      color: LedgerColors.deliveredGreen,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => _openCustomerView(customer),
+                                child: Container(
+                                  width: totalColW,
+                                  height: rowH,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: LedgerColors.paperTotal,
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (_rowBaki[customer.id] ?? 0) <= 0
+                                        ? ''
+                                        : '₹${formatTotalQty(_rowBaki[customer.id]!)}',
+                                    style: TextStyle(
+                                      fontSize: (qtyFont - 2).clamp(13.0, 26.0),
                                       fontWeight: FontWeight.w900,
                                       color: LedgerColors.terracottaDark,
                                       fontFeatures: const [
@@ -972,7 +1125,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                               ),
                             );
                           }),
-                          // Grand Total Price cell
+                          // Grand Total Price + Grand Jama + Grand Baki cells
                           Container(
                             width: totalColW,
                             height: totalH,
@@ -988,12 +1141,70 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   color: LedgerColors.gridLineStrong,
                                   width: 1.8,
                                 ),
+                                right: BorderSide(
+                                  color: LedgerColors.gridLine,
+                                  width: 1.2,
+                                ),
                               ),
                             ),
                             child: Text(
                               '₹${formatTotalQty(_grandPriceTotal)}',
                               style: TextStyle(
-                                fontSize: (totalFont - 2).clamp(14.0, 30.0),
+                                fontSize: (totalFont - 3).clamp(13.0, 28.0),
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.ink,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: totalH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                top: BorderSide(
+                                  color: LedgerColors.gridLineStrong,
+                                  width: 2.2,
+                                ),
+                                right: BorderSide(
+                                  color: LedgerColors.gridLine,
+                                  width: 1.2,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              '₹${formatTotalQty(_grandJamaTotal)}',
+                              style: TextStyle(
+                                fontSize: (totalFont - 3).clamp(13.0, 28.0),
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.deliveredGreen,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: totalH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                top: BorderSide(
+                                  color: LedgerColors.gridLineStrong,
+                                  width: 2.2,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              '₹${formatTotalQty(_grandBakiTotal)}',
+                              style: TextStyle(
+                                fontSize: (totalFont - 3).clamp(13.0, 28.0),
                                 fontWeight: FontWeight.w900,
                                 color: LedgerColors.terracottaDark,
                                 fontFeatures: const [

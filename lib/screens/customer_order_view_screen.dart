@@ -9,8 +9,12 @@ import '../data/local_db.dart';
 import '../models/models.dart';
 import 'order_entry_screen.dart';
 
-/// Read-only view shown when tapping a customer on the Register View.
-/// Provides a bilingual (English + Gujarati) Share button and an Edit button.
+/// Customer Order & Daily Jama/Baki screen.
+/// Shown when tapping any customer row on the Register View.
+/// - Shows the customer's order items, line prices, and total.
+/// - Single input box for `Jama` (paid today); `Baki` (pending) auto-calculates.
+/// - Synced live with the `payments` table.
+/// - `Edit` edits the order quantities; `Share` shares in BOTH EN & GU.
 class CustomerOrderViewScreen extends StatefulWidget {
   final String date;
   final Customer customer;
@@ -31,9 +35,13 @@ class CustomerOrderViewScreen extends StatefulWidget {
 }
 
 class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
+  final _jamaCtrl = TextEditingController();
   Map<String, DailyOrderEntry> _orders = {};
   Map<String, double> _prices = {};
+  double _jama = 0;
+  double _extraPending = 0;
   bool _loading = true;
+  bool _savingJama = false;
   bool _changed = false;
 
   @override
@@ -42,21 +50,75 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _jamaCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final orders = await LocalDb.instance.getEffectiveOrdersForCustomerDate(
       widget.customer.id,
       widget.date,
     );
     final prices = await LocalPrefs.getProductPrices();
+    final jama = await LocalDb.instance.getDailyJamaForCustomer(
+      widget.customer.id,
+      widget.date,
+    );
+    final breakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
+    final extraPending = breakdown[widget.customer.id]?.pending ?? 0;
+
     if (!mounted) return;
     setState(() {
       _orders = orders;
       _prices = prices;
+      _jama = jama;
+      _extraPending = extraPending;
+      _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
       _loading = false;
     });
   }
 
   double _unitPrice(String productId) => _prices[productId] ?? 50.0;
+
+  double _calcOrderTotal() {
+    return widget.products.fold<double>(
+      0,
+      (sum, p) => sum + ((_orders[p.id]?.quantity ?? 0) * _unitPrice(p.id)),
+    );
+  }
+
+  double _calcBaki(double orderTotal, double jamaVal) {
+    final dailyBaki = orderTotal - jamaVal;
+    final total = (dailyBaki > 0 ? dailyBaki : 0) + _extraPending;
+    return total < 0 ? 0 : total;
+  }
+
+  Future<void> _saveJama() async {
+    final val = double.tryParse(_jamaCtrl.text.trim()) ?? 0;
+    if (val < 0) return;
+
+    setState(() => _savingJama = true);
+    await LocalDb.instance.setDailyJama(
+      customerId: widget.customer.id,
+      date: widget.date,
+      amount: val,
+    );
+    _changed = true;
+    if (!mounted) return;
+    setState(() {
+      _jama = val;
+      _savingJama = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppStrings.saved, style: const TextStyle(fontSize: 18)),
+        backgroundColor: LedgerColors.deliveredGreen,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
   String _buildBilingualShareText() {
     final buf = StringBuffer();
@@ -84,6 +146,9 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(totalPrice)}',
       );
     }
+    final baki = _calcBaki(totalPrice, _jama);
+    buf.writeln('Jama / જમા: ₹${formatTotalQty(_jama)}');
+    buf.writeln('Baki / બાકી: ₹${formatTotalQty(baki)}');
     return buf.toString();
   }
 
@@ -120,10 +185,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
-    final totalPrice = orderedProducts.fold<double>(
-      0,
-      (sum, p) => sum + ((_orders[p.id]?.quantity ?? 0) * _unitPrice(p.id)),
-    );
+    final totalPrice = _calcOrderTotal();
+    final baki = _calcBaki(totalPrice, _jama);
 
     return PopScope(
       canPop: false,
@@ -138,83 +201,96 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
           ),
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              Container(
-                width: double.infinity,
-                color: LedgerColors.paperHeader,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Row(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
                   children: [
-                    Expanded(
-                      child: Text(
-                        IstDate.formatDisplay(widget.date),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: LedgerColors.ink,
-                        ),
+                    // Date + Total header
+                    Container(
+                      width: double.infinity,
+                      color: LedgerColors.paperHeader,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
                       ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: LedgerColors.ink,
-                          ),
-                        ),
-                        Text(
-                          '₹${formatTotalQty(totalPrice)}',
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w900,
-                            color: LedgerColors.terracottaDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(
-                height: 1,
-                thickness: 2,
-                color: LedgerColors.gridLineStrong,
-              ),
-              Expanded(
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : orderedProducts.isEmpty
-                        ? Center(
+                      child: Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              AppStrings.noOrders,
+                              IstDate.formatDisplay(widget.date),
                               style: const TextStyle(
                                 fontSize: 18,
-                                color: LedgerColors.inkMuted,
+                                fontWeight: FontWeight.w700,
+                                color: LedgerColors.ink,
                               ),
                             ),
-                          )
-                        : ListView.separated(
-                            itemCount: orderedProducts.length,
-                            separatorBuilder: (_, _) => const Divider(
-                              height: 1,
-                              color: LedgerColors.gridLine,
-                            ),
-                            itemBuilder: (context, index) {
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: LedgerColors.ink,
+                                ),
+                              ),
+                              Text(
+                                '₹${formatTotalQty(totalPrice)}',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: LedgerColors.terracottaDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(
+                      height: 1,
+                      thickness: 2,
+                      color: LedgerColors.gridLineStrong,
+                    ),
+
+                    // Order items + Jama/Baki panel
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          if (orderedProducts.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(
+                                child: Text(
+                                  AppStrings.noOrders,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    color: LedgerColors.inkMuted,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ...List.generate(orderedProducts.length, (index) {
                               final p = orderedProducts[index];
                               final qty = _orders[p.id]?.quantity ?? 0;
                               final linePrice = qty * _unitPrice(p.id);
                               return Container(
-                                color: index.isEven
-                                    ? LedgerColors.paper
-                                    : LedgerColors.paperAlt,
+                                decoration: BoxDecoration(
+                                  color: index.isEven
+                                      ? LedgerColors.paper
+                                      : LedgerColors.paperAlt,
+                                  border: const Border(
+                                    bottom: BorderSide(
+                                      color: LedgerColors.gridLine,
+                                    ),
+                                  ),
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
-                                  vertical: 14,
+                                  vertical: 12,
                                 ),
                                 child: Row(
                                   children: [
@@ -243,12 +319,13 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                       ),
                                     ),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
                                       children: [
                                         Text(
                                           '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
                                           style: const TextStyle(
-                                            fontSize: 19,
+                                            fontSize: 18,
                                             fontWeight: FontWeight.w800,
                                             color: LedgerColors.ink,
                                           ),
@@ -266,56 +343,190 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                   ],
                                 ),
                               );
-                            },
+                            }),
+
+                          // Jama / Baki live payment panel (single input: Jama)
+                          Container(
+                            margin: const EdgeInsets.all(14),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border.all(
+                                color: LedgerColors.gridLineStrong,
+                                width: 1.8,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _StatPill(
+                                        label: AppStrings.jama,
+                                        value: '₹${formatTotalQty(_jama)}',
+                                        color: LedgerColors.deliveredGreen,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _StatPill(
+                                        label: AppStrings.baki,
+                                        value: '₹${formatTotalQty(baki)}',
+                                        color: LedgerColors.terracottaDark,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _jamaCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: LedgerColors.deliveredGreen,
+                                        ),
+                                        decoration: InputDecoration(
+                                          labelText: '${AppStrings.jama} (₹)',
+                                          filled: true,
+                                          fillColor: LedgerColors.white,
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        onChanged: (raw) {
+                                          setState(() {
+                                            _jama =
+                                                double.tryParse(raw.trim()) ??
+                                                    0;
+                                          });
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    SizedBox(
+                                      height: 58,
+                                      child: ElevatedButton(
+                                        onPressed:
+                                            _savingJama ? null : _saveJama,
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              LedgerColors.deliveredGreen,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                          ),
+                                        ),
+                                        child: Text(AppStrings.saveJama),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-              ),
-              // Bottom action bar: Share (bilingual) + Edit
-              Container(
-                decoration: const BoxDecoration(
-                  color: LedgerColors.paperHeader,
-                  border: Border(
-                    top: BorderSide(
-                      color: LedgerColors.gridLineStrong,
-                      width: 2,
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 56,
-                        child: OutlinedButton.icon(
-                          onPressed: _shareBilingual,
-                          icon: const Icon(Icons.share, size: 22),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(AppStrings.share),
+
+                    // Bottom bar: Share (bilingual) + Edit (order)
+                    Container(
+                      decoration: const BoxDecoration(
+                        color: LedgerColors.paperHeader,
+                        border: Border(
+                          top: BorderSide(
+                            color: LedgerColors.gridLineStrong,
+                            width: 2,
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 56,
-                        child: ElevatedButton.icon(
-                          onPressed: _editOrder,
-                          icon: const Icon(Icons.edit, size: 22),
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(AppStrings.edit),
+                      padding: const EdgeInsets.all(10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 56,
+                              child: OutlinedButton.icon(
+                                onPressed: _shareBilingual,
+                                icon: const Icon(Icons.share, size: 22),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(AppStrings.share),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 56,
+                              child: ElevatedButton.icon(
+                                onPressed: _editOrder,
+                                icon: const Icon(Icons.edit, size: 22),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(AppStrings.edit),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
+      ),
+    );
+  }
+}
+
+class _StatPill extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _StatPill({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: LedgerColors.white,
+        border: Border.all(color: LedgerColors.gridLineStrong, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: LedgerColors.inkMuted,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
