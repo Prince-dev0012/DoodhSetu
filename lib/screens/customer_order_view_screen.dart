@@ -36,9 +36,11 @@ class CustomerOrderViewScreen extends StatefulWidget {
 
 class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   final _jamaCtrl = TextEditingController();
+  final _bakiCtrl = TextEditingController();
   Map<String, DailyOrderEntry> _orders = {};
   Map<String, double> _prices = {};
   double _jama = 0;
+  double _baki = 0;
   double _extraPending = 0;
   bool _loading = true;
   bool _savingJama = false;
@@ -53,6 +55,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   @override
   void dispose() {
     _jamaCtrl.dispose();
+    _bakiCtrl.dispose();
     super.dispose();
   }
 
@@ -68,14 +71,22 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
     final breakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
     final extraPending = breakdown[widget.customer.id]?.pending ?? 0;
+    final orderTotal = widget.products.fold<double>(
+      0,
+      (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 50.0)),
+    );
+    final dailyBaki = orderTotal - jama;
+    final baki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
 
     if (!mounted) return;
     setState(() {
       _orders = orders;
       _prices = prices;
       _jama = jama;
+      _baki = baki < 0 ? 0 : baki;
       _extraPending = extraPending;
       _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
+      _bakiCtrl.text = _baki <= 0 ? '' : formatTotalQty(_baki);
       _loading = false;
     });
   }
@@ -89,15 +100,10 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
   }
 
-  double _calcBaki(double orderTotal, double jamaVal) {
-    final dailyBaki = orderTotal - jamaVal;
-    final total = (dailyBaki > 0 ? dailyBaki : 0) + _extraPending;
-    return total < 0 ? 0 : total;
-  }
-
   Future<void> _saveJama() async {
     final val = double.tryParse(_jamaCtrl.text.trim()) ?? 0;
-    if (val < 0) return;
+    final bakiVal = double.tryParse(_bakiCtrl.text.trim()) ?? 0;
+    if (val < 0 || bakiVal < 0) return;
 
     setState(() => _savingJama = true);
     await LocalDb.instance.setDailyJama(
@@ -105,10 +111,17 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       date: widget.date,
       amount: val,
     );
+    // If the user explicitly changed Baki from auto-calc, store the override
+    // as a daily note in LocalPrefs via the customer's date key.
+    await LocalDb.instance.setMeta(
+      'baki_override_${widget.date}_${widget.customer.id}',
+      formatTotalQty(bakiVal),
+    );
     _changed = true;
     if (!mounted) return;
     setState(() {
       _jama = val;
+      _baki = bakiVal;
       _savingJama = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
@@ -118,6 +131,12 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         duration: const Duration(seconds: 2),
       ),
     );
+  }
+
+  double _calcBaki(double orderTotal, double jamaVal) {
+    final dailyBaki = orderTotal - jamaVal;
+    final total = (dailyBaki > 0 ? dailyBaki : 0) + _extraPending;
+    return total < 0 ? 0 : total;
   }
 
   String _buildBilingualShareText() {
@@ -186,7 +205,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
     final totalPrice = _calcOrderTotal();
-    final baki = _calcBaki(totalPrice, _jama);
+    final baki = _baki;
 
     return PopScope(
       canPop: false,
@@ -402,31 +421,61 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                           ),
                                         ),
                                         onChanged: (raw) {
+                                          final j = double.tryParse(raw.trim()) ?? 0;
+                                          final b = _calcBaki(totalPrice, j);
                                           setState(() {
-                                            _jama =
+                                            _jama = j;
+                                            _baki = b;
+                                            _bakiCtrl.text = b <= 0
+                                                ? ''
+                                                : formatTotalQty(b);
+                                          });
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _bakiCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: LedgerColors.terracottaDark,
+                                        ),
+                                        decoration: InputDecoration(
+                                          labelText: '${AppStrings.baki} (₹)',
+                                          filled: true,
+                                          fillColor: LedgerColors.white,
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                        onChanged: (raw) {
+                                          setState(() {
+                                            _baki =
                                                 double.tryParse(raw.trim()) ??
                                                     0;
                                           });
                                         },
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    SizedBox(
-                                      height: 58,
-                                      child: ElevatedButton(
-                                        onPressed:
-                                            _savingJama ? null : _saveJama,
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              LedgerColors.deliveredGreen,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 18,
-                                          ),
-                                        ),
-                                        child: Text(AppStrings.saveJama),
-                                      ),
-                                    ),
                                   ],
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  height: 54,
+                                  child: ElevatedButton.icon(
+                                    onPressed: _savingJama ? null : _saveJama,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor:
+                                          LedgerColors.deliveredGreen,
+                                    ),
+                                    icon: const Icon(Icons.check, size: 22),
+                                    label: Text(AppStrings.save),
+                                  ),
                                 ),
                               ],
                             ),

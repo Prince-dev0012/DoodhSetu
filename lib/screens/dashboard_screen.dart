@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../core/date_utils.dart';
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -26,6 +27,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Payment> _payments = [];
   List<ReturnEntry> _returns = [];
   bool _loading = true;
+
+  bool _showExtra = false;
+  bool _showOrderRow = false;
+  bool _showDealerNotes = false;
+  Map<String, String> _extraData = {};
+  Map<String, String> _orderRowData = {};
+  List<Map<String, String>> _dealers = [];
+  Map<String, dynamic> _dealerDay = {};
 
   @override
   void initState() {
@@ -67,6 +76,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final orders = await LocalDb.instance.getEffectiveOrdersForRange(start, end);
     final payments = await LocalDb.instance.getPaymentsForRange(start, end);
     final returns = await LocalDb.instance.getReturnsForRange(start, end);
+    final extraData = await LocalPrefs.getManualRowValues(end, 'extra');
+    final orderRowData = await LocalPrefs.getManualRowValues(end, 'order');
+    final dealers = await LocalPrefs.getDealers();
+    final dealerDay = await LocalPrefs.getDealerDay(end);
 
     final orderedProductIds = orders.map((e) => e.productId).toSet();
     final orderedCustomerIds = orders.map((e) => e.customerId).toSet();
@@ -84,6 +97,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _orders = orders;
       _payments = payments;
       _returns = returns;
+      _extraData = extraData;
+      _orderRowData = orderRowData;
+      _dealers = dealers;
+      _dealerDay = dealerDay;
       _loading = false;
     });
   }
@@ -246,6 +263,138 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Widget _buildManualRowSection(Map<String, String> values) {
+    final entries =
+        _products.where((p) => (values[p.id] ?? '').isNotEmpty).toList();
+    if (entries.isEmpty) return _EmptyCard(message: AppStrings.noDataPeriod);
+    return Container(
+      decoration: BoxDecoration(
+        color: LedgerColors.paperAlt,
+        border: Border.all(color: LedgerColors.gridLineStrong, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        children: List.generate(entries.length, (i) {
+          final p = entries[i];
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: i.isEven ? LedgerColors.paper : LedgerColors.paperAlt,
+              border: i == entries.length - 1
+                  ? null
+                  : const Border(bottom: BorderSide(color: LedgerColors.gridLine)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    AppStrings.displayName(p.name),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                ),
+                Text(
+                  values[p.id] ?? '',
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: LedgerColors.terracottaDark,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildDealerNotesSection() {
+    final amounts = (_dealerDay['amounts'] as Map<String, double>?) ?? {};
+    final notes = (_dealerDay['notes'] as Map<String, String>?) ?? {};
+    final vijayJama = (_dealerDay['vijay_jama'] as double?) ?? 0;
+    final vijayBaki = (_dealerDay['vijay_baki'] as double?) ?? 0;
+    final dealersTotal = amounts.values.fold<double>(0, (s, v) => s + v);
+    final dluNet = dealersTotal - vijayJama;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: LedgerColors.paperTotal,
+        border: Border.all(color: LedgerColors.gridLineStrong, width: 1.5),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ..._dealers.where((d) => (amounts[d['id']!] ?? 0) > 0).map((d) {
+            final id = d['id']!;
+            final a = amounts[id] ?? 0;
+            final n = notes[id] ?? '';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${AppStrings.displayName(d['name']!)}${n.isEmpty ? '' : ' ($n)'}',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: LedgerColors.ink,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '₹${formatTotalQty(a)}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const Divider(color: LedgerColors.gridLineStrong),
+          Text(
+            '${AppStrings.dealersTotal}: ₹${formatTotalQty(dealersTotal)}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            'Vijay ${AppStrings.jama}: ₹${formatTotalQty(vijayJama)}',
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: LedgerColors.terracottaDark,
+            ),
+          ),
+          Text(
+            '${AppStrings.dluNet}: ₹${formatTotalQty(dluNet)}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: LedgerColors.deliveredGreen,
+            ),
+          ),
+          if (vijayBaki > 0)
+            Text(
+              'Vijay ${AppStrings.baki}: ₹${formatTotalQty(vijayBaki)}',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: LedgerColors.deliveredGreen,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalOrderQty = _orders.fold<double>(0, (s, e) => s + e.quantity);
@@ -292,7 +441,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Period selector: Day / Week / Month / Year
             Container(
               color: LedgerColors.paperHeader,
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -334,6 +482,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       color: LedgerColors.inkMuted,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilterChip(
+                        label: Text(AppStrings.extraRow),
+                        selected: _showExtra,
+                        selectedColor: LedgerColors.terracotta,
+                        labelStyle: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              _showExtra ? LedgerColors.white : LedgerColors.ink,
+                        ),
+                        onSelected: (v) => setState(() => _showExtra = v),
+                      ),
+                      FilterChip(
+                        label: Text(AppStrings.orderRow),
+                        selected: _showOrderRow,
+                        selectedColor: LedgerColors.terracotta,
+                        labelStyle: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: _showOrderRow
+                              ? LedgerColors.white
+                              : LedgerColors.ink,
+                        ),
+                        onSelected: (v) => setState(() => _showOrderRow = v),
+                      ),
+                      FilterChip(
+                        label: Text(AppStrings.dealerNote),
+                        selected: _showDealerNotes,
+                        selectedColor: LedgerColors.terracotta,
+                        labelStyle: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: _showDealerNotes
+                              ? LedgerColors.white
+                              : LedgerColors.ink,
+                        ),
+                        onSelected: (v) => setState(() => _showDealerNotes = v),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -342,7 +536,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               thickness: 2,
               color: LedgerColors.gridLineStrong,
             ),
-
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
@@ -389,6 +582,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
+                        if (_showExtra) ...[
+                          _SectionHeader(title: AppStrings.extraRow),
+                          _buildManualRowSection(_extraData),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_showOrderRow) ...[
+                          _SectionHeader(title: AppStrings.orderRow),
+                          _buildManualRowSection(_orderRowData),
+                          const SizedBox(height: 16),
+                        ],
+                        if (_showDealerNotes) ...[
+                          _SectionHeader(title: AppStrings.dealerNote),
+                          _buildDealerNotesSection(),
+                          const SizedBox(height: 16),
+                        ],
                         _SectionHeader(title: AppStrings.byProduct),
                         if (productRows.isEmpty)
                           _EmptyCard(message: AppStrings.noDataPeriod)

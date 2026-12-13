@@ -127,8 +127,9 @@ class AppStrings {
   static String get addDealer => _t('+ Add Dealer', '+ ડીલર ઉમેરો');
   static String get dealerName => _t('Dealer Name', 'ડીલરનું નામ');
   static String get dealersTotal => _t('Dealers Total', 'કુલ ડીલર');
-  static String get dluNet => _t('DLU Net (for Father)', 'DLU બાકી (પપ્પા માટે)');
+  static String get dluNet => _t('DLU Net', 'DLU બાકી');
   static String get vijayBill => _t('Vijay Bill', 'વિજય બિલ');
+  static String get removeDealer => _t('Remove', 'હટાવો');
   static String get paymentType => _t('Payment Type', 'ચુકવણી પ્રકાર');
   static String get savePaid => _t('Save Paid', 'જમા સાચવો');
   static String get addToPending => _t('Add to Pending', 'બાકીમાં ઉમેરો');

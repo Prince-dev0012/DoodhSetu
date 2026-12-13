@@ -187,7 +187,12 @@ class _RegisterScreenState extends State<RegisterScreen>
       final jama = rowJama[c.id] ?? 0;
       final extraPending = payBreakdown[c.id]?.pending ?? 0;
       final dailyBaki = orderTotal - jama;
-      final baki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
+      final autoBaki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
+      final overrideRaw =
+          await LocalDb.instance.getMeta('baki_override_${_selectedDate}_${c.id}');
+      final overrideVal =
+          overrideRaw == null ? null : double.tryParse(overrideRaw);
+      final baki = overrideVal ?? autoBaki;
       rowBaki[c.id] = baki;
       grandJamaTotal += jama;
       grandBakiTotal += baki;
@@ -405,6 +410,43 @@ class _RegisterScreenState extends State<RegisterScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _editJamaCell(Customer customer) async {
+    final cur = _rowJama[customer.id] ?? 0;
+    final val = await showDialog<String>(
+      context: context,
+      builder: (_) => _ManualCellDialog(
+        title: '${AppStrings.jama} — ${AppStrings.displayName(customer.name)}',
+        initialValue: cur <= 0 ? '' : formatTotalQty(cur),
+      ),
+    );
+    if (val == null) return;
+    final amount = double.tryParse(val.trim()) ?? 0;
+    await LocalDb.instance.setDailyJama(
+      customerId: customer.id,
+      date: _selectedDate,
+      amount: amount,
+    );
+    await _loadData();
+  }
+
+  Future<void> _editBakiCell(Customer customer) async {
+    final cur = _rowBaki[customer.id] ?? 0;
+    final val = await showDialog<String>(
+      context: context,
+      builder: (_) => _ManualCellDialog(
+        title: '${AppStrings.baki} — ${AppStrings.displayName(customer.name)}',
+        initialValue: cur <= 0 ? '' : formatTotalQty(cur),
+      ),
+    );
+    if (val == null) return;
+    final amount = double.tryParse(val.trim()) ?? 0;
+    await LocalDb.instance.setMeta(
+      'baki_override_${_selectedDate}_${customer.id}',
+      formatTotalQty(amount),
+    );
+    await _loadData();
   }
 
   void _openDealersScreen() {
@@ -1009,7 +1051,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 ),
                               ),
                               InkWell(
-                                onTap: () => _openCustomerView(customer),
+                                onTap: () => _editJamaCell(customer),
                                 child: Container(
                                   width: totalColW,
                                   height: rowH,
@@ -1043,7 +1085,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 ),
                               ),
                               InkWell(
-                                onTap: () => _openCustomerView(customer),
+                                onTap: () => _editBakiCell(customer),
                                 child: Container(
                                   width: totalColW,
                                   height: rowH,

@@ -133,6 +133,14 @@ class _DealersScreenState extends State<DealersScreen> {
     setState(() => _dealers = next);
   }
 
+  Future<void> _removeDealer(Map<String, String> dealer) async {
+    final next = List<Map<String, String>>.from(_dealers)
+      ..removeWhere((d) => d['id'] == dealer['id']);
+    await LocalPrefs.saveDealers(next);
+    if (!mounted) return;
+    setState(() => _dealers = next);
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
     final amounts = <String, double>{};
@@ -183,7 +191,7 @@ class _DealersScreenState extends State<DealersScreen> {
     buf.writeln('--------------------');
     buf.writeln('DLU Jama (Total / કુલ ડીલર): ₹${formatTotalQty(dealersTotal)}');
     buf.writeln('Vijay Jama / વિજય જમા: -₹${formatTotalQty(vijayJama)}');
-    buf.writeln('DLU Net (Father / પપ્પા માટે): ₹${formatTotalQty(dluNet)}');
+    buf.writeln('DLU Net / DLU બાકી: ₹${formatTotalQty(dluNet)}');
     buf.writeln('--------------------');
     buf.writeln('Vijay Baki / વિજય બાકી: ₹${formatTotalQty(vijayBaki)}');
     return buf.toString();
@@ -288,13 +296,30 @@ class _DealersScreenState extends State<DealersScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        AppStrings.displayName(d['name']!),
-                                        style: const TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w800,
-                                          color: LedgerColors.ink,
-                                        ),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              AppStrings.displayName(d['name']!),
+                                              style: const TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w800,
+                                                color: LedgerColors.ink,
+                                              ),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: AppStrings.removeDealer,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(),
+                                            icon: const Icon(
+                                              Icons.close,
+                                              size: 20,
+                                              color: LedgerColors.terracottaDark,
+                                            ),
+                                            onPressed: () => _removeDealer(d),
+                                          ),
+                                        ],
                                       ),
                                       const SizedBox(height: 4),
                                       TextField(
@@ -495,7 +520,7 @@ class _DealersScreenState extends State<DealersScreen> {
                               if (vijayBaki > 0) ...[
                                 const SizedBox(height: 8),
                                 Text(
-                                  '${AppStrings.baki} (Father): ₹${formatTotalQty(vijayBaki)}',
+                                  'Vijay ${AppStrings.baki}: ₹${formatTotalQty(vijayBaki)}',
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700,
