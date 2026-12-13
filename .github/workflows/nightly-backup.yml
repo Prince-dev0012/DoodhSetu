@@ -15,15 +15,32 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y postgresql-client rclone
 
-      - name: Run pg_dump and compress
+      - name: Run pg_dump and app-importable JSON export
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           BACKUP_DATE=$(TZ="Asia/Kolkata" date +%Y-%m-%d)
-          FILENAME="doodhsetu-${BACKUP_DATE}.sql.gz"
-          echo "BACKUP_FILE=${FILENAME}" >> "$GITHUB_ENV"
-          pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges | gzip > "$FILENAME"
-          ls -lh "$FILENAME"
+          SQL_FILE="doodhsetu-${BACKUP_DATE}.sql.gz"
+          JSON_FILE="doodhsetu-${BACKUP_DATE}.json"
+          echo "SQL_FILE=${SQL_FILE}" >> "$GITHUB_ENV"
+          echo "JSON_FILE=${JSON_FILE}" >> "$GITHUB_ENV"
+
+          # 1) Full compressed Postgres dump (disaster recovery)
+          pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges | gzip > "$SQL_FILE"
+
+          # 2) App-importable JSON snapshot (for Settings -> Import Backup)
+          psql "$SUPABASE_DB_URL" -t -A -c "
+            SELECT json_build_object(
+              'app', 'DoodhSetu',
+              'format_version', 1,
+              'exported_at', now(),
+              'daily_order_entries', COALESCE((SELECT json_agg(t) FROM public.daily_order_entries t), '[]'::json)
+            );
+          " > "$JSON_FILE"
+
+          cp "$SQL_FILE" doodhsetu-latest.sql.gz
+          cp "$JSON_FILE" doodhsetu-latest.json
+          ls -lh "$SQL_FILE" "$JSON_FILE"
 
       - name: Configure rclone for Google Drive
         env:
@@ -32,9 +49,21 @@ jobs:
           mkdir -p ~/.config/rclone
           printf "%s" "$RCLONE_GDRIVE_CONFIG" > ~/.config/rclone/rclone.conf
 
-      - name: Upload backup to Google Drive folder (kept forever)
+      - name: Auto-create folders and upload to both history and latest
         env:
           GDRIVE_FOLDER_NAME: ${{ secrets.GDRIVE_FOLDER_NAME }}
         run: |
-          FOLDER="${GDRIVE_FOLDER_NAME:-DoodhSetu-Backups}"
-          rclone copy "$BACKUP_FILE" "gdrive:${FOLDER}/" --progress
+          BASE="${GDRIVE_FOLDER_NAME:-DoodhSetu-Backups}"
+
+          # Ensure both folders exist (no manual creation required)
+          rclone mkdir "gdrive:${BASE}/history"
+          rclone mkdir "gdrive:${BASE}/latest"
+
+          # Folder 1: history/ — keeps EVERY daily backup forever
+          rclone copy "$SQL_FILE" "gdrive:${BASE}/history/" --progress
+          rclone copy "$JSON_FILE" "gdrive:${BASE}/history/" --progress
+
+          # Folder 2: latest/ — removes old files and keeps ONLY today's copy
+          rclone delete "gdrive:${BASE}/latest/"
+          rclone copy "doodhsetu-latest.sql.gz" "gdrive:${BASE}/latest/" --progress
+          rclone copy "doodhsetu-latest.json" "gdrive:${BASE}/latest/" --progress

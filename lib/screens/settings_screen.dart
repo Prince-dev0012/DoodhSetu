@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/strings.dart';
@@ -54,6 +59,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _statusMessage = '${AppStrings.synced} (↑${res.pushed} ↓${res.pulled})';
       }
     });
+  }
+
+  Future<void> _importBackup() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json', 'txt'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      String raw;
+      if (file.bytes != null) {
+        raw = utf8.decode(file.bytes!);
+      } else if (!kIsWeb && file.path != null) {
+        raw = await File(file.path!).readAsString();
+      } else {
+        return;
+      }
+
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final list = (decoded['daily_order_entries'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      final outcome = await LocalDb.instance.importOrderRows(list);
+      await _loadStatus();
+      if (!mounted) return;
+      setState(() {
+        _statusMessage =
+            '${AppStrings.imported}: ${outcome.inserted}  •  ${AppStrings.skippedDuplicates}: ${outcome.skipped}';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = '${AppStrings.importError}: $e';
+      });
+    }
   }
 
   @override
@@ -298,6 +339,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 )
                               : const Icon(Icons.sync, size: 26),
                           label: Text(AppStrings.syncNow),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 56,
+                        child: OutlinedButton.icon(
+                          onPressed: _importBackup,
+                          icon: const Icon(Icons.upload_file, size: 24),
+                          label: Text(AppStrings.importBackup),
                         ),
                       ),
                     ],
