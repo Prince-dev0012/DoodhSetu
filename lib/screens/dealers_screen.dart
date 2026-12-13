@@ -33,6 +33,9 @@ class _DealersScreenState extends State<DealersScreen> {
   final Map<String, TextEditingController> _noteCtrls = {};
   final TextEditingController _vijayJamaCtrl = TextEditingController();
   final TextEditingController _vijayBakiCtrl = TextEditingController();
+  final TextEditingController _dluJamaCtrl = TextEditingController();
+  final TextEditingController _dluBakiCtrl = TextEditingController();
+  bool _dluManualOverride = false;
 
   bool _loading = true;
   bool _saving = false;
@@ -54,6 +57,8 @@ class _DealersScreenState extends State<DealersScreen> {
     }
     _vijayJamaCtrl.dispose();
     _vijayBakiCtrl.dispose();
+    _dluJamaCtrl.dispose();
+    _dluBakiCtrl.dispose();
     super.dispose();
   }
 
@@ -76,6 +81,11 @@ class _DealersScreenState extends State<DealersScreen> {
     }
     _vijayJamaCtrl.text = vijayJama <= 0 ? '' : formatTotalQty(vijayJama);
     _vijayBakiCtrl.text = vijayBaki <= 0 ? '' : formatTotalQty(vijayBaki);
+    _dluManualOverride = false;
+    final sum = _calcDealersTotal();
+    _dluJamaCtrl.text = sum <= 0 ? '' : formatTotalQty(sum);
+    final net = sum - vijayJama;
+    _dluBakiCtrl.text = net == 0 ? '' : formatTotalQty(net);
 
     if (!mounted) return;
     setState(() {
@@ -84,8 +94,28 @@ class _DealersScreenState extends State<DealersScreen> {
     });
   }
 
-  double _parse(TextEditingController c) =>
-      double.tryParse(c.text.trim()) ?? 0;
+  /// Supports simple `+` and `-` math like `100+20-5` or `+2` in dealer fields.
+  double _evalExpr(String raw) {
+    final cleaned = raw.replaceAll(' ', '');
+    if (cleaned.isEmpty) return 0;
+    final matches = RegExp(r'[+-]?\d*\.?\d+').allMatches(cleaned);
+    double total = 0;
+    for (final m in matches) {
+      total += double.tryParse(m.group(0) ?? '') ?? 0;
+    }
+    return total;
+  }
+
+  double _parse(TextEditingController c) => _evalExpr(c.text);
+
+  void _syncDluAuto() {
+    if (_dluManualOverride) return;
+    final dt = _calcDealersTotal();
+    final vj = _parse(_vijayJamaCtrl);
+    _dluJamaCtrl.text = dt <= 0 ? '' : formatTotalQty(dt);
+    final net = dt - vj;
+    _dluBakiCtrl.text = net == 0 ? '' : formatTotalQty(net);
+  }
 
   double _calcDealersTotal() {
     double sum = 0;
@@ -349,10 +379,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                   flex: 2,
                                   child: TextField(
                                     controller: _amountCtrls[id],
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
+                                    keyboardType: TextInputType.text,
                                     textAlign: TextAlign.right,
                                     style: const TextStyle(
                                       fontSize: 21,
@@ -361,14 +388,14 @@ class _DealersScreenState extends State<DealersScreen> {
                                     ),
                                     decoration: InputDecoration(
                                       prefixText: '₹',
-                                      hintText: '0',
+                                      hintText: '0 (10+2)',
                                       filled: true,
                                       fillColor: LedgerColors.white,
                                       border: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                     ),
-                                    onChanged: (_) => setState(() {}),
+                                    onChanged: (_) => setState(_syncDluAuto),
                                   ),
                                 ),
                               ],
@@ -410,28 +437,71 @@ class _DealersScreenState extends State<DealersScreen> {
                                   color: LedgerColors.ink,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              _CalcRow(
-                                label: '${AppStrings.dealersTotal} (DLU ${AppStrings.jama})',
-                                value: '₹${formatTotalQty(dealersTotal)}',
-                                color: LedgerColors.ink,
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _dluJamaCtrl,
+                                      keyboardType: TextInputType.text,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: LedgerColors.ink,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'DLU ${AppStrings.jama}',
+                                        prefixText: '₹',
+                                        filled: true,
+                                        fillColor: LedgerColors.white,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                      ),
+                                      onChanged: (_) {
+                                        _dluManualOverride = true;
+                                        final dj = _parse(_dluJamaCtrl);
+                                        final vj = _parse(_vijayJamaCtrl);
+                                        _dluBakiCtrl.text =
+                                            formatTotalQty(dj - vj);
+                                        setState(() {});
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _dluBakiCtrl,
+                                      keyboardType: TextInputType.text,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                        color: LedgerColors.deliveredGreen,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'DLU ${AppStrings.baki}',
+                                        prefixText: '₹',
+                                        filled: true,
+                                        fillColor: LedgerColors.white,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                      ),
+                                      onChanged: (_) {
+                                        _dluManualOverride = true;
+                                        setState(() {});
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 6),
                               _CalcRow(
-                                label: '− Vijay ${AppStrings.jama}',
-                                value: '₹${formatTotalQty(vijayJama)}',
-                                color: LedgerColors.terracotta,
-                              ),
-                              const Divider(
-                                height: 18,
-                                thickness: 1.8,
-                                color: LedgerColors.gridLineStrong,
-                              ),
-                              _CalcRow(
-                                label: AppStrings.dluNet,
+                                label: '${AppStrings.dealersTotal} − Vijay ${AppStrings.jama}',
                                 value: '₹${formatTotalQty(dluNet)}',
-                                color: LedgerColors.deliveredGreen,
-                                bold: true,
+                                color: LedgerColors.terracottaDark,
                               ),
                             ],
                           ),
@@ -486,7 +556,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) => setState(() {}),
+                                      onChanged: (_) => setState(_syncDluAuto),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -512,7 +582,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                               BorderRadius.circular(8),
                                         ),
                                       ),
-                                      onChanged: (_) => setState(() {}),
+                                      onChanged: (_) => setState(_syncDluAuto),
                                     ),
                                   ),
                                 ],
@@ -615,14 +685,13 @@ class _CalcRow extends StatelessWidget {
   final String label;
   final String value;
   final Color color;
-  final bool bold;
-
   const _CalcRow({
     required this.label,
     required this.value,
     required this.color,
-    this.bold = false,
   });
+
+  final bool bold = false;
 
   @override
   Widget build(BuildContext context) {
