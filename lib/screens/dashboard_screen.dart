@@ -6,6 +6,7 @@ import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
 import '../models/models.dart';
+import '../services/dashboard_pdf_service.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -87,6 +88,164 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
+  Future<void> _showSharePdfDialog() async {
+    PdfLanguage selectedLang = AppStrings.isGu ? PdfLanguage.gu : PdfLanguage.en;
+    bool includePayments = true;
+    bool includeReturns = true;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LedgerColors.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  AppStrings.share,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: LedgerColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Language / ભાષા',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: LedgerColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('English'),
+                      selected: selectedLang == PdfLanguage.en,
+                      selectedColor: LedgerColors.terracotta,
+                      labelStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: selectedLang == PdfLanguage.en
+                            ? LedgerColors.white
+                            : LedgerColors.ink,
+                      ),
+                      onSelected: (_) =>
+                          setSheetState(() => selectedLang = PdfLanguage.en),
+                    ),
+                    ChoiceChip(
+                      label: const Text('ગુજરાતી'),
+                      selected: selectedLang == PdfLanguage.gu,
+                      selectedColor: LedgerColors.terracotta,
+                      labelStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: selectedLang == PdfLanguage.gu
+                            ? LedgerColors.white
+                            : LedgerColors.ink,
+                      ),
+                      onSelected: (_) =>
+                          setSheetState(() => selectedLang = PdfLanguage.gu),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Both / બંને'),
+                      selected: selectedLang == PdfLanguage.both,
+                      selectedColor: LedgerColors.terracotta,
+                      labelStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: selectedLang == PdfLanguage.both
+                            ? LedgerColors.white
+                            : LedgerColors.ink,
+                      ),
+                      onSelected: (_) =>
+                          setSheetState(() => selectedLang = PdfLanguage.both),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: LedgerColors.deliveredGreen,
+                  title: const Text(
+                    'Include Payments / ચુકવણી ઉમેરો',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                  value: includePayments,
+                  onChanged: (v) =>
+                      setSheetState(() => includePayments = v ?? false),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: LedgerColors.terracotta,
+                  title: const Text(
+                    'Include Returns / પરત ઉમેરો',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                  value: includeReturns,
+                  onChanged: (v) =>
+                      setSheetState(() => includeReturns = v ?? false),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 56,
+                  child: ElevatedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    icon: const Icon(Icons.picture_as_pdf, size: 24),
+                    label: const Text('Share PDF / PDF શેર'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    final (enPeriod, guPeriod) = switch (_period) {
+      'week' => ('Week', 'અઠવાડિયું'),
+      'month' => ('Month', 'મહિનો'),
+      'year' => ('Year', 'વર્ષ'),
+      _ => ('Day', 'દિવસ'),
+    };
+
+    await DashboardPdfService.shareDashboardPdf(
+      language: selectedLang,
+      periodLabelEn: enPeriod,
+      periodLabelGu: guPeriod,
+      startDate: _startDate,
+      endDate: _endDate,
+      products: _products,
+      customers: _customers,
+      orders: _orders,
+      payments: _payments,
+      returns: _returns,
+      includePayments: includePayments,
+      includeReturns: includeReturns,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalOrderQty = _orders.fold<double>(0, (s, e) => s + e.quantity);
@@ -116,7 +275,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : '${IstDate.formatDisplay(_startDate)} – ${IstDate.formatDisplay(_endDate)}';
 
     return Scaffold(
-      appBar: AppBar(title: Text(AppStrings.dashboard)),
+      appBar: AppBar(
+        title: Text(AppStrings.dashboard),
+        actions: [
+          IconButton(
+            tooltip: AppStrings.share,
+            icon: const Icon(
+              Icons.picture_as_pdf,
+              size: 28,
+              color: LedgerColors.paper,
+            ),
+            onPressed: _loading ? null : _showSharePdfDialog,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -177,7 +349,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : ListView(
                       padding: const EdgeInsets.all(12),
                       children: [
-                        // 2x2 Summary KPI Cards
                         Row(
                           children: [
                             Expanded(
@@ -217,10 +388,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ],
                         ),
-
                         const SizedBox(height: 16),
-
-                        // Breakdown By Product
                         _SectionHeader(title: AppStrings.byProduct),
                         if (productRows.isEmpty)
                           _EmptyCard(message: AppStrings.noDataPeriod)
@@ -283,10 +451,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               }),
                             ),
                           ),
-
                         const SizedBox(height: 16),
-
-                        // Breakdown By Customer
                         _SectionHeader(title: AppStrings.byCustomer),
                         if (customerRows.isEmpty)
                           _EmptyCard(message: AppStrings.noDataPeriod)
