@@ -41,7 +41,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   Map<String, double> _prices = {};
   double _jama = 0;
   double _baki = 0;
-  double _extraPending = 0;
   bool _loading = true;
   bool _savingJama = false;
   bool _changed = false;
@@ -66,18 +65,18 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
     final prices =
         await LocalPrefs.getCustomerProductPrices(widget.customer.id);
-    final jama = await LocalDb.instance.getDailyJamaForCustomer(
-      widget.customer.id,
-      widget.date,
-    );
-    final pendingUpToDate =
-        await LocalDb.instance.getPendingByCustomerUpToDate(widget.date);
-    final extraPending = pendingUpToDate[widget.customer.id] ?? 0;
+    final jamaRaw = await LocalDb.instance
+        .getMeta('table_jama_${widget.date}_${widget.customer.id}');
+    final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
     final orderTotal = widget.products.fold<double>(
       0,
       (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),
     );
-    final baki = orderTotal + extraPending;
+    final bakiRaw = await LocalDb.instance
+        .getMeta('baki_override_${widget.date}_${widget.customer.id}');
+    final baki = bakiRaw == null
+        ? orderTotal
+        : (double.tryParse(bakiRaw) ?? orderTotal);
 
     if (!mounted) return;
     setState(() {
@@ -85,7 +84,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       _prices = prices;
       _jama = jama;
       _baki = baki < 0 ? 0 : baki;
-      _extraPending = extraPending;
       _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
       _bakiCtrl.text = _baki <= 0 ? '' : formatTotalQty(_baki);
       _loading = false;
@@ -127,13 +125,11 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     if (val < 0 || bakiVal < 0) return;
 
     setState(() => _savingJama = true);
-    await LocalDb.instance.setDailyJama(
-      customerId: widget.customer.id,
-      date: widget.date,
-      amount: val,
+    // Keep strictly separate from the Payments screen.
+    await LocalDb.instance.setMeta(
+      'table_jama_${widget.date}_${widget.customer.id}',
+      formatTotalQty(val),
     );
-    // If the user explicitly changed Baki from auto-calc, store the override
-    // as a daily note in LocalPrefs via the customer's date key.
     await LocalDb.instance.setMeta(
       'baki_override_${widget.date}_${widget.customer.id}',
       formatTotalQty(bakiVal),
@@ -155,8 +151,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   }
 
   double _calcBaki(double orderTotal, double jamaVal) {
-    final total = orderTotal + _extraPending;
-    return total < 0 ? 0 : total;
+    return orderTotal < 0 ? 0 : orderTotal;
   }
 
   String _buildBilingualShareText() {

@@ -126,10 +126,6 @@ class _RegisterScreenState extends State<RegisterScreen>
     final allProducts = await LocalDb.instance.getAllProducts();
     final allCustomers = await LocalDb.instance.getAllCustomers();
     final orders = await LocalDb.instance.getEffectiveOrdersForDate(_selectedDate);
-    final dayPayments =
-        await LocalDb.instance.getPaymentsForRange(_selectedDate, _selectedDate);
-    final pendingUpToDate =
-        await LocalDb.instance.getPendingByCustomerUpToDate(_selectedDate);
     final extraRow = await LocalPrefs.getManualRowValues(_selectedDate, 'extra');
     final orderRow = await LocalPrefs.getManualRowValues(_selectedDate, 'order');
 
@@ -137,21 +133,14 @@ class _RegisterScreenState extends State<RegisterScreen>
         orders.where((e) => e.quantity > 0).map((e) => e.productId).toSet();
     final orderedCustomerIds =
         orders.where((e) => e.quantity > 0).map((e) => e.customerId).toSet();
-    final pendingCustomerIds = pendingUpToDate.entries
-        .where((e) => e.value > 0)
-        .map((e) => e.key)
-        .toSet();
 
     // Always show active items, PLUS any deactivated/removed customer or
-    // product that has a stored order or pending balance so history is safe.
+    // product that has a stored order on this date so history is safe.
     final products = allProducts
         .where((p) => p.active || orderedProductIds.contains(p.id))
         .toList();
     final customers = allCustomers
-        .where((c) =>
-            c.active ||
-            orderedCustomerIds.contains(c.id) ||
-            pendingCustomerIds.contains(c.id))
+        .where((c) => c.active || orderedCustomerIds.contains(c.id))
         .toList();
 
     final orderMap = <String, Map<String, DailyOrderEntry>>{};
@@ -170,11 +159,6 @@ class _RegisterScreenState extends State<RegisterScreen>
       }
     }
 
-    for (final p in dayPayments) {
-      if ((p.note ?? '').startsWith('[PENDING]')) continue;
-      rowJama[p.customerId] = (rowJama[p.customerId] ?? 0) + p.amount;
-    }
-
     for (final c in customers) {
       final custPrices = await LocalPrefs.getCustomerProductPrices(c.id);
       double orderTotal = 0;
@@ -182,16 +166,18 @@ class _RegisterScreenState extends State<RegisterScreen>
       for (final e in cOrders.values) {
         orderTotal += e.quantity * (custPrices[e.productId] ?? 0.0);
       }
-      final jama = rowJama[c.id] ?? 0;
-      final extraPending = pendingUpToDate[c.id] ?? 0;
-      // Straight simple totals: Order Total, manual Jama, and Baki (orderTotal + pending)
-      final autoBaki = orderTotal + extraPending;
+      // Keep the Register table strictly separate from the Payments screen.
+      // Daily Jama/Baki on this table are stored per-date locally.
+      final jamaRaw =
+          await LocalDb.instance.getMeta('table_jama_${_selectedDate}_${c.id}');
+      final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
       final overrideRaw =
           await LocalDb.instance.getMeta('baki_override_${_selectedDate}_${c.id}');
       final overrideVal =
           overrideRaw == null ? null : double.tryParse(overrideRaw);
-      final baki = overrideVal ?? autoBaki;
+      final baki = overrideVal ?? orderTotal;
       rowOrderTotals[c.id] = orderTotal;
+      rowJama[c.id] = jama;
       rowBaki[c.id] = baki;
       grandOrderTotal += orderTotal;
       grandJamaTotal += jama;
@@ -257,7 +243,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   }
 
   Future<void> _openCustomerView(Customer customer) async {
-    final changed = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => CustomerOrderViewScreen(
           date: _selectedDate,
@@ -267,9 +253,8 @@ class _RegisterScreenState extends State<RegisterScreen>
         ),
       ),
     );
-    if (changed == true) {
-      await _loadData();
-    }
+    // Always refresh immediately when returning so edits appear right away.
+    await _loadData();
   }
 
   Future<void> _pickAnyDate() async {
@@ -289,12 +274,11 @@ class _RegisterScreenState extends State<RegisterScreen>
   }
 
   Future<void> _openScreen(Widget screen) async {
-    final changed = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => screen),
     );
-    if (changed == true) {
-      await _loadData();
-    }
+    // Always refresh immediately when returning from any screen.
+    await _loadData();
   }
 
   void _showQuickMenu() {
@@ -422,10 +406,9 @@ class _RegisterScreenState extends State<RegisterScreen>
     );
     if (val == null) return;
     final amount = double.tryParse(val.trim()) ?? 0;
-    await LocalDb.instance.setDailyJama(
-      customerId: customer.id,
-      date: _selectedDate,
-      amount: amount,
+    await LocalDb.instance.setMeta(
+      'table_jama_${_selectedDate}_${customer.id}',
+      formatTotalQty(amount),
     );
     await _loadData();
   }
