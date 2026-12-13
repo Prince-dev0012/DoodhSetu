@@ -48,6 +48,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ? ''
           : formatTotalQty(existingPrice),
     );
+    String? priceError;
     String unitType = 'piece';
     bool active = product?.active ?? true;
 
@@ -117,13 +118,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     ),
                     style: const TextStyle(fontSize: 19, color: LedgerColors.ink),
                     decoration: InputDecoration(
-                      labelText: AppStrings.pricePerPiece,
+                      labelText: '${AppStrings.pricePerPiece} *',
+                      errorText: priceError,
                       filled: true,
                       fillColor: LedgerColors.white,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                    onChanged: (_) {
+                      if (priceError != null) {
+                        setSheetState(() => priceError = null);
+                      }
+                    },
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -181,6 +188,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () async {
                         if (nameCtrl.text.trim().isEmpty) return;
+                        final price =
+                            double.tryParse(priceCtrl.text.trim()) ?? 0;
+                        if (price <= 0) {
+                          setSheetState(
+                            () => priceError = AppStrings.priceRequired,
+                          );
+                          return;
+                        }
                         final targetId = product?.id ?? _uuid.v4();
                         await LocalDb.instance.saveProduct(
                           id: targetId,
@@ -190,8 +205,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           active: active,
                           sortOrder: product?.sortOrder,
                         );
-                        final price =
-                            double.tryParse(priceCtrl.text.trim()) ?? 0;
                         await LocalPrefs.setProductPrice(targetId, price);
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop(true);
@@ -289,6 +302,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                               [
                                                 if (p.brand.isNotEmpty) p.brand,
                                                 AppStrings.unitLabel(p.unitType),
+                                                '₹${formatTotalQty(_prices[p.id] ?? 50)}',
                                                 if (!p.active)
                                                   AppStrings.inactive,
                                               ].join('  •  '),

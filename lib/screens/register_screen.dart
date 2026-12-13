@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/date_utils.dart';
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -36,6 +37,11 @@ class _RegisterScreenState extends State<RegisterScreen>
   Map<String, Map<String, DailyOrderEntry>> _orderMap = {};
   // productId -> live column total
   Map<String, double> _totals = {};
+  // productId -> piece price (defaults to 50 until user edits in Products)
+  Map<String, double> _productPrices = {};
+  // customerId -> row total price
+  Map<String, double> _rowPriceTotals = {};
+  double _grandPriceTotal = 0;
 
   // Synchronized scroll controllers for pinned header, pinned name column,
   // scrollable body, and pinned TOTAL row.
@@ -116,6 +122,7 @@ class _RegisterScreenState extends State<RegisterScreen>
     final allProducts = await LocalDb.instance.getAllProducts();
     final allCustomers = await LocalDb.instance.getAllCustomers();
     final orders = await LocalDb.instance.getEffectiveOrdersForDate(_selectedDate);
+    final prices = await LocalPrefs.getProductPrices();
 
     final orderedProductIds =
         orders.where((e) => e.quantity > 0).map((e) => e.productId).toSet();
@@ -133,12 +140,19 @@ class _RegisterScreenState extends State<RegisterScreen>
 
     final orderMap = <String, Map<String, DailyOrderEntry>>{};
     final totals = <String, double>{for (final p in products) p.id: 0};
+    final rowPriceTotals = <String, double>{};
+    double grandPriceTotal = 0;
 
     for (final entry in orders) {
       orderMap.putIfAbsent(entry.customerId, () => {})[entry.productId] = entry;
       if (totals.containsKey(entry.productId)) {
         totals[entry.productId] = (totals[entry.productId] ?? 0) + entry.quantity;
       }
+      final unitPrice = prices[entry.productId] ?? 50.0;
+      final linePrice = entry.quantity * unitPrice;
+      rowPriceTotals[entry.customerId] =
+          (rowPriceTotals[entry.customerId] ?? 0) + linePrice;
+      grandPriceTotal += linePrice;
     }
 
     if (!mounted) return;
@@ -147,6 +161,9 @@ class _RegisterScreenState extends State<RegisterScreen>
       _customers = customers;
       _orderMap = orderMap;
       _totals = totals;
+      _productPrices = prices;
+      _rowPriceTotals = rowPriceTotals;
+      _grandPriceTotal = grandPriceTotal;
       _loading = false;
     });
   }
@@ -596,6 +613,7 @@ class _RegisterScreenState extends State<RegisterScreen>
   Widget _buildRegisterTable() {
     final nameColW = 166.0 * _zoom;
     final prodColW = 114.0 * _zoom;
+    final totalColW = 118.0 * _zoom;
     final headerH = 74.0 * _zoom;
     final rowH = 60.0 * _zoom;
     final totalH = 64.0 * _zoom;
@@ -603,7 +621,7 @@ class _RegisterScreenState extends State<RegisterScreen>
     final totalFont = (23.0 * _zoom).clamp(16.0, 36.0);
     final nameFont = (17.0 * _zoom).clamp(13.0, 26.0);
     final headerFont = (15.0 * _zoom).clamp(11.0, 22.0);
-    final totalGridW = prodColW * _products.length;
+    final totalGridW = (prodColW * _products.length) + totalColW;
 
     return GestureDetector(
       onScaleStart: (_) => _baseZoom = _zoom,
@@ -653,39 +671,41 @@ class _RegisterScreenState extends State<RegisterScreen>
                       width: totalGridW,
                       height: headerH,
                       child: Row(
-                        children: _products.map((product) {
-                          return Container(
-                            width: prodColW,
-                            height: headerH,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 6,
-                            ),
-                            decoration: const BoxDecoration(
-                              color: LedgerColors.paperHeader,
-                              border: Border(
-                                right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
-                                bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
+                        children: [
+                          ..._products.map((product) {
+                            return Container(
+                              width: prodColW,
+                              height: headerH,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
                               ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  AppStrings.displayName(product.name),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: headerFont,
-                                    fontWeight: FontWeight.w800,
-                                    color: LedgerColors.ink,
-                                    height: 1.1,
-                                  ),
+                              decoration: const BoxDecoration(
+                                color: LedgerColors.paperHeader,
+                                border: Border(
+                                  right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
+                                  bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
                                 ),
-                                if (product.brand.isNotEmpty)
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
                                   Text(
-                                    product.brand,
+                                    AppStrings.displayName(product.name),
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: headerFont,
+                                      fontWeight: FontWeight.w800,
+                                      color: LedgerColors.ink,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                  Text(
+                                    product.brand.isNotEmpty
+                                        ? product.brand
+                                        : '₹${formatTotalQty(_productPrices[product.id] ?? 50)}',
                                     textAlign: TextAlign.center,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -695,10 +715,33 @@ class _RegisterScreenState extends State<RegisterScreen>
                                       color: LedgerColors.terracottaDark,
                                     ),
                                   ),
-                              ],
+                                ],
+                              ),
+                            );
+                          }),
+                          // End Total (Price) column header
+                          Container(
+                            width: totalColW,
+                            height: headerH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                left: BorderSide(color: LedgerColors.gridLineStrong, width: 1.8),
+                                bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
+                              ),
                             ),
-                          );
-                        }).toList(),
+                            child: Text(
+                              AppStrings.totalPriceCol,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: headerFont + 1,
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.terracottaDark,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -777,23 +820,59 @@ class _RegisterScreenState extends State<RegisterScreen>
                           final rowBg = r.isEven
                               ? LedgerColors.paper
                               : LedgerColors.paperAlt;
+                          final rowPrice = _rowPriceTotals[customer.id] ?? 0;
                           return Row(
-                            children: _products.map((product) {
-                              final entry = custOrders[product.id];
-                              final qtyText =
-                                  entry == null ? '' : formatQty(entry.quantity);
-                              return InkWell(
+                            children: [
+                              ..._products.map((product) {
+                                final entry = custOrders[product.id];
+                                final qtyText =
+                                    entry == null ? '' : formatQty(entry.quantity);
+                                return InkWell(
+                                  onTap: () => _openCustomerView(customer),
+                                  child: Container(
+                                    width: prodColW,
+                                    height: rowH,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: rowBg,
+                                      border: const Border(
+                                        right: BorderSide(
+                                          color: LedgerColors.gridLine,
+                                          width: 1.2,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: LedgerColors.gridLine,
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      qtyText,
+                                      style: TextStyle(
+                                        fontSize: qtyFont,
+                                        fontWeight: FontWeight.w800,
+                                        color: LedgerColors.ink,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
+                              // End Total (Price) cell for this customer row
+                              InkWell(
                                 onTap: () => _openCustomerView(customer),
                                 child: Container(
-                                  width: prodColW,
+                                  width: totalColW,
                                   height: rowH,
                                   alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: rowBg,
-                                    border: const Border(
-                                      right: BorderSide(
-                                        color: LedgerColors.gridLine,
-                                        width: 1.2,
+                                  decoration: const BoxDecoration(
+                                    color: LedgerColors.paperTotal,
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: LedgerColors.gridLineStrong,
+                                        width: 1.8,
                                       ),
                                       bottom: BorderSide(
                                         color: LedgerColors.gridLine,
@@ -802,19 +881,19 @@ class _RegisterScreenState extends State<RegisterScreen>
                                     ),
                                   ),
                                   child: Text(
-                                    qtyText,
+                                    rowPrice <= 0 ? '' : '₹${formatTotalQty(rowPrice)}',
                                     style: TextStyle(
-                                      fontSize: qtyFont,
-                                      fontWeight: FontWeight.w800,
-                                      color: LedgerColors.ink,
+                                      fontSize: (qtyFont - 2).clamp(13.0, 28.0),
+                                      fontWeight: FontWeight.w900,
+                                      color: LedgerColors.terracottaDark,
                                       fontFeatures: const [
                                         FontFeature.tabularFigures(),
                                       ],
                                     ),
                                   ),
                                 ),
-                              );
-                            }).toList(),
+                              ),
+                            ],
                           );
                         },
                       ),
@@ -860,10 +939,42 @@ class _RegisterScreenState extends State<RegisterScreen>
                       width: totalGridW,
                       height: totalH,
                       child: Row(
-                        children: _products.map((product) {
-                          final total = _totals[product.id] ?? 0;
-                          return Container(
-                            width: prodColW,
+                        children: [
+                          ..._products.map((product) {
+                            final total = _totals[product.id] ?? 0;
+                            return Container(
+                              width: prodColW,
+                              height: totalH,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                color: LedgerColors.paperTotal,
+                                border: Border(
+                                  top: BorderSide(
+                                    color: LedgerColors.gridLineStrong,
+                                    width: 2.2,
+                                  ),
+                                  right: BorderSide(
+                                    color: LedgerColors.gridLine,
+                                    width: 1.2,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                formatTotalQty(total),
+                                style: TextStyle(
+                                  fontSize: totalFont,
+                                  fontWeight: FontWeight.w900,
+                                  color: LedgerColors.terracottaDark,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                          // Grand Total Price cell
+                          Container(
+                            width: totalColW,
                             height: totalH,
                             alignment: Alignment.center,
                             decoration: const BoxDecoration(
@@ -873,16 +984,16 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   color: LedgerColors.gridLineStrong,
                                   width: 2.2,
                                 ),
-                                right: BorderSide(
-                                  color: LedgerColors.gridLine,
-                                  width: 1.2,
+                                left: BorderSide(
+                                  color: LedgerColors.gridLineStrong,
+                                  width: 1.8,
                                 ),
                               ),
                             ),
                             child: Text(
-                              formatTotalQty(total),
+                              '₹${formatTotalQty(_grandPriceTotal)}',
                               style: TextStyle(
-                                fontSize: totalFont,
+                                fontSize: (totalFont - 2).clamp(14.0, 30.0),
                                 fontWeight: FontWeight.w900,
                                 color: LedgerColors.terracottaDark,
                                 fontFeatures: const [
@@ -890,8 +1001,8 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 ],
                               ),
                             ),
-                          );
-                        }).toList(),
+                          ),
+                        ],
                       ),
                     ),
                   ),

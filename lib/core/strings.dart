@@ -115,6 +115,9 @@ class AppStrings {
   static String get lastPayment => _t('Last', 'છેલ્લું');
   static String get productOptional => _t('Product (Optional)', 'વસ્તુ (મરજિયાત)');
   static String get pricePerPiece => _t('Price per Piece', 'નંગ દીઠ ભાવ');
+  static String get priceRequired =>
+      _t('Enter a valid price (> 0)', 'સાચો ભાવ લખો (> 0)');
+  static String get totalPriceCol => _t('Total ₹', 'કુલ ₹');
   static String get paymentType => _t('Payment Type', 'ચુકવણી પ્રકાર');
   static String get savePaid => _t('Save Paid', 'જમા સાચવો');
   static String get addToPending => _t('Add to Pending', 'બાકીમાં ઉમેરો');
