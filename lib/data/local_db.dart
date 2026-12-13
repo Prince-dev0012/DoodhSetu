@@ -938,6 +938,75 @@ class LocalDb {
     return map;
   }
 
+  /// Marks a `[PENDING]` payment entry as Paid by stripping the `[PENDING]` tag.
+  Future<void> markPaymentPaid(String paymentId) async {
+    final now = IstDate.nowIsoUtc();
+    String stripTag(String? note) {
+      if (note == null) return 'Paid';
+      final cleaned = note.startsWith('[PENDING]')
+          ? note.substring('[PENDING]'.length).trim()
+          : note.trim();
+      return cleaned.isEmpty ? 'Paid' : cleaned;
+    }
+
+    if (kIsWeb) {
+      await init();
+      final idx = _webPayments.indexWhere((p) => p.id == paymentId);
+      if (idx == -1) return;
+      final old = _webPayments[idx];
+      final updated = Payment(
+        id: old.id,
+        customerId: old.customerId,
+        date: old.date,
+        amount: old.amount,
+        note: stripTag(old.note),
+        paymentType: old.paymentType,
+        createdAt: old.createdAt,
+        updatedAt: now,
+      );
+      _webPayments[idx] = updated;
+      _queueWebOutbox('payments', updated.id, 'UPDATE', updated.toMap(), now);
+      unawaited(SyncService.instance.syncNow());
+      return;
+    }
+
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'payments',
+        where: 'id = ?',
+        whereArgs: [paymentId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final old = Payment.fromMap(rows.first);
+      final updated = Payment(
+        id: old.id,
+        customerId: old.customerId,
+        date: old.date,
+        amount: old.amount,
+        note: stripTag(old.note),
+        paymentType: old.paymentType,
+        createdAt: old.createdAt,
+        updatedAt: now,
+      );
+      await txn.update(
+        'payments',
+        updated.toMap(),
+        where: 'id = ?',
+        whereArgs: [paymentId],
+      );
+      await txn.insert('sync_outbox', {
+        'table_name': 'payments',
+        'record_id': updated.id,
+        'operation': 'UPDATE',
+        'payload_json': jsonEncode(updated.toMap()),
+        'created_at': now,
+      });
+    });
+    unawaited(SyncService.instance.syncNow());
+  }
+
   /// Sets (creates or updates) the single daily `Jama` (paid) entry for a
   /// customer on a given date, synced live with the `payments` table.
   Future<void> setDailyJama({

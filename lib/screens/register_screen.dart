@@ -36,9 +36,11 @@ class _RegisterScreenState extends State<RegisterScreen>
   Map<String, Map<String, DailyOrderEntry>> _orderMap = {};
   // productId -> live column total
   Map<String, double> _totals = {};
-  // customerId -> daily Jama and Baki (including extra pending)
+  // customerId -> order Total ₹, daily Jama, and Baki (including extra pending)
+  Map<String, double> _rowOrderTotals = {};
   Map<String, double> _rowJama = {};
   Map<String, double> _rowBaki = {};
+  double _grandOrderTotal = 0;
   double _grandJamaTotal = 0;
   double _grandBakiTotal = 0;
   // Manual bottom rows: "Extra" and "Order" (no auto-fill)
@@ -153,8 +155,10 @@ class _RegisterScreenState extends State<RegisterScreen>
 
     final orderMap = <String, Map<String, DailyOrderEntry>>{};
     final totals = <String, double>{for (final p in products) p.id: 0};
+    final rowOrderTotals = <String, double>{};
     final rowJama = <String, double>{};
     final rowBaki = <String, double>{};
+    double grandOrderTotal = 0;
     double grandJamaTotal = 0;
     double grandBakiTotal = 0;
 
@@ -179,15 +183,16 @@ class _RegisterScreenState extends State<RegisterScreen>
       }
       final jama = rowJama[c.id] ?? 0;
       final extraPending = payBreakdown[c.id]?.pending ?? 0;
-      // Baki always adds up from per-customer product rates + extra pending
-      // (no automatic subtraction of Jama).
+      // Straight simple totals: Order Total, manual Jama, and Baki (orderTotal + pending)
       final autoBaki = orderTotal + extraPending;
       final overrideRaw =
           await LocalDb.instance.getMeta('baki_override_${_selectedDate}_${c.id}');
       final overrideVal =
           overrideRaw == null ? null : double.tryParse(overrideRaw);
       final baki = overrideVal ?? autoBaki;
+      rowOrderTotals[c.id] = orderTotal;
       rowBaki[c.id] = baki;
+      grandOrderTotal += orderTotal;
       grandJamaTotal += jama;
       grandBakiTotal += baki;
     }
@@ -198,8 +203,10 @@ class _RegisterScreenState extends State<RegisterScreen>
       _customers = customers;
       _orderMap = orderMap;
       _totals = totals;
+      _rowOrderTotals = rowOrderTotals;
       _rowJama = rowJama;
       _rowBaki = rowBaki;
+      _grandOrderTotal = grandOrderTotal;
       _grandJamaTotal = grandJamaTotal;
       _grandBakiTotal = grandBakiTotal;
       _extraRow = extraRow;
@@ -631,8 +638,8 @@ class _RegisterScreenState extends State<RegisterScreen>
     final totalFont = (23.0 * _zoom).clamp(16.0, 36.0);
     final nameFont = (17.0 * _zoom).clamp(13.0, 26.0);
     final headerFont = (15.0 * _zoom).clamp(11.0, 22.0);
-    // Product columns + Jama + Baki (Total ₹ column removed)
-    final totalGridW = (prodColW * _products.length) + (totalColW * 2);
+    // Product columns + Total ₹ + Jama + Baki
+    final totalGridW = (prodColW * _products.length) + (totalColW * 3);
 
     return GestureDetector(
       onScaleStart: (_) => _baseZoom = _zoom,
@@ -729,7 +736,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                               ),
                             );
                           }),
-                          // End Jama + Baki column headers
+                          // End Total ₹ + Jama + Baki column headers
                           Container(
                             width: totalColW,
                             height: headerH,
@@ -738,6 +745,27 @@ class _RegisterScreenState extends State<RegisterScreen>
                               color: LedgerColors.paperTotal,
                               border: Border(
                                 left: BorderSide(color: LedgerColors.gridLineStrong, width: 1.8),
+                                right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
+                                bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
+                              ),
+                            ),
+                            child: Text(
+                              AppStrings.totalPriceCol,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: headerFont + 1,
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.ink,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: headerH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
                                 right: BorderSide(color: LedgerColors.gridLine, width: 1.2),
                                 bottom: BorderSide(color: LedgerColors.gridLineStrong, width: 2),
                               ),
@@ -918,7 +946,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   );
                                 }),
                                 Container(
-                                  width: totalColW * 2,
+                                  width: totalColW * 3,
                                   height: rowH,
                                   decoration: const BoxDecoration(
                                     color: LedgerColors.paperHeader,
@@ -981,9 +1009,9 @@ class _RegisterScreenState extends State<RegisterScreen>
                                   ),
                                 );
                               }),
-                              // End Jama + Baki cells (directly editable)
+                              // End Total ₹ + Jama + Baki cells
                               InkWell(
-                                onTap: () => _editJamaCell(customer),
+                                onTap: () => _openCustomerView(customer),
                                 child: Container(
                                   width: totalColW,
                                   height: rowH,
@@ -995,6 +1023,40 @@ class _RegisterScreenState extends State<RegisterScreen>
                                         color: LedgerColors.gridLineStrong,
                                         width: 1.8,
                                       ),
+                                      right: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
+                                      bottom: BorderSide(
+                                        color: LedgerColors.gridLine,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (_rowOrderTotals[customer.id] ?? 0) <= 0
+                                        ? ''
+                                        : '₹${formatTotalQty(_rowOrderTotals[customer.id]!)}',
+                                    style: TextStyle(
+                                      fontSize: (qtyFont - 2).clamp(13.0, 26.0),
+                                      fontWeight: FontWeight.w800,
+                                      color: LedgerColors.ink,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => _editJamaCell(customer),
+                                child: Container(
+                                  width: totalColW,
+                                  height: rowH,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: LedgerColors.paperTotal,
+                                    border: Border(
                                       right: BorderSide(
                                         color: LedgerColors.gridLine,
                                         width: 1.2,
@@ -1129,7 +1191,7 @@ class _RegisterScreenState extends State<RegisterScreen>
                               ),
                             );
                           }),
-                          // Grand Jama + Grand Baki cells
+                          // Grand Total ₹ + Grand Jama + Grand Baki cells
                           Container(
                             width: totalColW,
                             height: totalH,
@@ -1144,6 +1206,35 @@ class _RegisterScreenState extends State<RegisterScreen>
                                 left: BorderSide(
                                   color: LedgerColors.gridLineStrong,
                                   width: 1.8,
+                                ),
+                                right: BorderSide(
+                                  color: LedgerColors.gridLine,
+                                  width: 1.2,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              '₹${formatTotalQty(_grandOrderTotal)}',
+                              style: TextStyle(
+                                fontSize: (totalFont - 3).clamp(13.0, 28.0),
+                                fontWeight: FontWeight.w900,
+                                color: LedgerColors.ink,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: totalColW,
+                            height: totalH,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: LedgerColors.paperTotal,
+                              border: Border(
+                                top: BorderSide(
+                                  color: LedgerColors.gridLineStrong,
+                                  width: 2.2,
                                 ),
                                 right: BorderSide(
                                   color: LedgerColors.gridLine,

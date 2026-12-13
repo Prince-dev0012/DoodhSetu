@@ -17,7 +17,6 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   static const _uuid = Uuid();
   List<Product> _products = [];
-  List<Customer> _customers = [];
   bool _loading = true;
   bool _changed = false;
 
@@ -29,11 +28,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   Future<void> _load() async {
     final list = await LocalDb.instance.getAllProducts();
-    final customers = await LocalDb.instance.getActiveCustomers();
     if (!mounted) return;
     setState(() {
       _products = list;
-      _customers = customers;
       _loading = false;
     });
   }
@@ -42,18 +39,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final isEdit = product != null;
     final nameCtrl = TextEditingController(text: product?.name ?? '');
     final brandCtrl = TextEditingController(text: product?.brand ?? '');
-    final rateCtrls = <String, TextEditingController>{};
-    for (final c in _customers) {
-      double existing = 0;
-      if (product != null) {
-        final custPrices = await LocalPrefs.getCustomerProductPrices(c.id);
-        existing = custPrices[product.id] ?? 0;
-      }
-      rateCtrls[c.id] = TextEditingController(
-        text: existing <= 0 ? '' : formatTotalQty(existing),
-      );
-    }
-    if (!mounted) return;
     String unitType = 'piece';
     bool active = product?.active ?? true;
 
@@ -149,6 +134,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     }).toList(),
                   ),
                   if (isEdit) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 50,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop(false);
+                          _openCustomerPrices(product);
+                        },
+                        icon: const Icon(Icons.price_change, size: 22),
+                        label: const Text('Customer Prices / ગ્રાહક ભાવ'),
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -165,87 +162,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       onChanged: (v) => setSheetState(() => active = v),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Customer Rates (₹ / Piece)',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: LedgerColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: LedgerColors.paperAlt,
-                        border: Border.all(color: LedgerColors.gridLineStrong),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: _customers.length,
-                        separatorBuilder: (_, _) => const Divider(
-                          height: 1,
-                          color: LedgerColors.gridLine,
-                        ),
-                        itemBuilder: (ctx, i) {
-                          final c = _customers[i];
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    AppStrings.displayName(c.name),
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: LedgerColors.ink,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: 88,
-                                  child: TextField(
-                                    controller: rateCtrls[c.id],
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      prefixText: '₹',
-                                      hintText: '0',
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 8,
-                                      ),
-                                      filled: true,
-                                      fillColor: LedgerColors.white,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
                   const SizedBox(height: 14),
                   SizedBox(
                     height: 56,
@@ -261,16 +177,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           active: active,
                           sortOrder: product?.sortOrder,
                         );
-                        for (final c in _customers) {
-                          final price =
-                              double.tryParse(rateCtrls[c.id]!.text.trim()) ??
-                                  0;
-                          await LocalPrefs.setCustomerProductPrice(
-                            c.id,
-                            targetId,
-                            price,
-                          );
-                        }
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop(true);
                       },
@@ -289,15 +195,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
     Future<void>.delayed(const Duration(milliseconds: 400), () {
       nameCtrl.dispose();
       brandCtrl.dispose();
-      for (final ctrl in rateCtrls.values) {
-        ctrl.dispose();
-      }
     });
 
     if (saved == true) {
       _changed = true;
       await _load();
     }
+  }
+
+  Future<void> _openCustomerPrices(Product product) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _ProductCustomerPricesScreen(product: product),
+      ),
+    );
+    _changed = true;
   }
 
   @override
@@ -415,6 +327,164 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Lets the user set per-customer, per-piece price for one product.
+class _ProductCustomerPricesScreen extends StatefulWidget {
+  final Product product;
+
+  const _ProductCustomerPricesScreen({required this.product});
+
+  @override
+  State<_ProductCustomerPricesScreen> createState() =>
+      _ProductCustomerPricesScreenState();
+}
+
+class _ProductCustomerPricesScreenState
+    extends State<_ProductCustomerPricesScreen> {
+  List<Customer> _customers = [];
+  final Map<String, TextEditingController> _ctrls = {};
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final customers = await LocalDb.instance.getActiveCustomers();
+    for (final c in customers) {
+      final map = await LocalPrefs.getCustomerProductPrices(c.id);
+      final price = map[widget.product.id] ?? 0;
+      _ctrls[c.id] = TextEditingController(
+        text: price <= 0 ? '' : formatTotalQty(price),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _customers = customers;
+      _loading = false;
+    });
+  }
+
+  Future<void> _saveAll() async {
+    setState(() => _saving = true);
+    for (final c in _customers) {
+      final p = double.tryParse(_ctrls[c.id]?.text.trim() ?? '') ?? 0;
+      await LocalPrefs.setCustomerProductPrice(c.id, widget.product.id, p);
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(AppStrings.displayName(widget.product.name)),
+      ),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                children: [
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _customers.length,
+                      separatorBuilder: (_, _) => const Divider(
+                        height: 1,
+                        color: LedgerColors.gridLine,
+                      ),
+                      itemBuilder: (context, i) {
+                        final c = _customers[i];
+                        return Container(
+                          color: i.isEven
+                              ? LedgerColors.paper
+                              : LedgerColors.paperAlt,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  AppStrings.displayName(c.name),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: LedgerColors.ink,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 100,
+                                child: TextField(
+                                  controller: _ctrls[c.id],
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    prefixText: '₹',
+                                    hintText: '0',
+                                    filled: true,
+                                    fillColor: LedgerColors.white,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Container(
+                    width: double.infinity,
+                    decoration: const BoxDecoration(
+                      color: LedgerColors.paperHeader,
+                      border: Border(
+                        top: BorderSide(
+                          color: LedgerColors.gridLineStrong,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      height: 56,
+                      child: ElevatedButton.icon(
+                        onPressed: _saving ? null : _saveAll,
+                        icon: const Icon(Icons.check, size: 24),
+                        label: Text(AppStrings.save),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

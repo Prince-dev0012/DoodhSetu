@@ -41,6 +41,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   Map<String, double> _prices = {};
   double _jama = 0;
   double _baki = 0;
+  double _extraPending = 0;
   bool _loading = true;
   bool _savingJama = false;
   bool _changed = false;
@@ -75,7 +76,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),
     );
-    // Straight totals (no auto-subtracting Jama from Baki).
     final baki = orderTotal + extraPending;
 
     if (!mounted) return;
@@ -84,6 +84,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       _prices = prices;
       _jama = jama;
       _baki = baki < 0 ? 0 : baki;
+      _extraPending = extraPending;
       _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
       _bakiCtrl.text = _baki <= 0 ? '' : formatTotalQty(_baki);
       _loading = false;
@@ -152,6 +153,11 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
   }
 
+  double _calcBaki(double orderTotal, double jamaVal) {
+    final total = orderTotal + _extraPending;
+    return total < 0 ? 0 : total;
+  }
+
   String _buildBilingualShareText() {
     final buf = StringBuffer();
     buf.writeln('DoodhSetu / દૂધસેતુ');
@@ -178,8 +184,9 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(totalPrice)}',
       );
     }
+    final baki = _calcBaki(totalPrice, _jama);
     buf.writeln('Jama / જમા: ₹${formatTotalQty(_jama)}');
-    buf.writeln('Baki / બાકી: ₹${formatTotalQty(_baki)}');
+    buf.writeln('Baki / બાકી: ₹${formatTotalQty(baki)}');
     return buf.toString();
   }
 
@@ -400,20 +407,12 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                   children: [
                                     Expanded(
                                       child: _StatPill(
-                                        label: AppStrings.totalPriceCol,
-                                        value: '₹${formatTotalQty(totalPrice)}',
-                                        color: LedgerColors.ink,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: _StatPill(
                                         label: AppStrings.jama,
                                         value: '₹${formatTotalQty(_jama)}',
                                         color: LedgerColors.deliveredGreen,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 10),
                                     Expanded(
                                       child: _StatPill(
                                         label: AppStrings.baki,
@@ -446,10 +445,14 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                           ),
                                         ),
                                         onChanged: (raw) {
+                                          final j = double.tryParse(raw.trim()) ?? 0;
+                                          final b = _calcBaki(totalPrice, j);
                                           setState(() {
-                                            _jama =
-                                                double.tryParse(raw.trim()) ??
-                                                    0;
+                                            _jama = j;
+                                            _baki = b;
+                                            _bakiCtrl.text = b <= 0
+                                                ? ''
+                                                : formatTotalQty(b);
                                           });
                                         },
                                       ),

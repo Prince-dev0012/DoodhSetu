@@ -157,6 +157,25 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                               color: LedgerColors.terracottaDark,
                             ),
                           ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: LedgerColors.deliveredGreen,
+                              minimumSize: const Size(0, 38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                            onPressed: () async {
+                              await LocalDb.instance.markPaymentPaid(p.id);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              await _load();
+                            },
+                            child: const Text(
+                              'Paid',
+                              style: TextStyle(fontSize: 14),
+                            ),
+                          ),
                         ],
                       ),
                     );
@@ -965,15 +984,42 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                                       ],
                                     ),
                                   ),
-                                  Text(
-                                    formatTotalQty(p.amount),
-                                    style: TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                      color: pending
-                                          ? LedgerColors.terracottaDark
-                                          : LedgerColors.deliveredGreen,
-                                    ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        formatTotalQty(p.amount),
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: pending
+                                              ? LedgerColors.terracottaDark
+                                              : LedgerColors.deliveredGreen,
+                                        ),
+                                      ),
+                                      if (pending) ...[
+                                        const SizedBox(height: 4),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                LedgerColors.deliveredGreen,
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                          ),
+                                          onPressed: () async {
+                                            await LocalDb.instance
+                                                .markPaymentPaid(p.id);
+                                            await _load();
+                                          },
+                                          child: const Text(
+                                            'Paid',
+                                            style: TextStyle(fontSize: 14),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ],
                               ),
