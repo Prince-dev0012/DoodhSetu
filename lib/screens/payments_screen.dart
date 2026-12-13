@@ -27,7 +27,7 @@ class PaymentsScreen extends StatefulWidget {
 
 class _PaymentsScreenState extends State<PaymentsScreen> {
   List<Customer> _customers = [];
-  Map<String, double> _totalsByCustomer = {};
+  Map<String, ({double received, double pending})> _breakdownByCustomer = {};
   Map<String, Payment> _lastPaymentByCustomer = {};
   bool _loading = true;
 
@@ -39,12 +39,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 
   Future<void> _load() async {
     final customers = await LocalDb.instance.getActiveCustomers();
-    final totals = await LocalDb.instance.getPaymentTotalsByCustomer();
+    final breakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
     final last = await LocalDb.instance.getLastPaymentsByCustomer();
     if (!mounted) return;
     setState(() {
       _customers = customers;
-      _totalsByCustomer = totals;
+      _breakdownByCustomer = breakdown;
       _lastPaymentByCustomer = last;
       _loading = false;
     });
@@ -82,7 +82,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                         const Divider(height: 1, color: LedgerColors.gridLine),
                     itemBuilder: (context, index) {
                       final c = _customers[index];
-                      final total = _totalsByCustomer[c.id] ?? 0;
+                      final stats = _breakdownByCustomer[c.id] ??
+                          (received: 0.0, pending: 0.0);
                       final last = _lastPaymentByCustomer[c.id];
                       return InkWell(
                         onTap: () => _openCustomerPayments(c),
@@ -138,13 +139,22 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                     ),
                                   ),
                                   Text(
-                                    formatTotalQty(total),
+                                    formatTotalQty(stats.received),
                                     style: const TextStyle(
                                       fontSize: 22,
                                       fontWeight: FontWeight.w800,
                                       color: LedgerColors.deliveredGreen,
                                     ),
                                   ),
+                                  if (stats.pending > 0)
+                                    Text(
+                                      '${AppStrings.pendingPayment}: ${formatTotalQty(stats.pending)}',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: LedgerColors.terracottaDark,
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(width: 4),
@@ -178,6 +188,8 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
   final _noteCtrl = TextEditingController();
   // 'lump_sum' | 'per_delivery' | 'pending'
   String _paymentMode = 'lump_sum';
+  String? _selectedProductId;
+  List<Product> _products = [];
   List<Payment> _payments = [];
   bool _loading = true;
   bool _saving = false;
@@ -197,9 +209,11 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
 
   Future<void> _load() async {
     final list = await LocalDb.instance.getPaymentsForCustomer(widget.customer.id);
+    final products = await LocalDb.instance.getActiveProducts();
     if (!mounted) return;
     setState(() {
       _payments = list;
+      _products = products;
       _loading = false;
     });
   }
@@ -211,9 +225,24 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
     setState(() => _saving = true);
     final rawNote = _noteCtrl.text.trim();
     final isPending = _paymentMode == 'pending';
+    String? prodTag;
+    if (_selectedProductId != null) {
+      final matches = _products.where((p) => p.id == _selectedProductId);
+      if (matches.isNotEmpty) {
+        final p = matches.first;
+        prodTag = p.brand.isEmpty
+            ? AppStrings.displayName(p.name)
+            : '${AppStrings.displayName(p.name)} (${p.brand})';
+      }
+    }
+    final parts = <String>[
+      if (prodTag != null) prodTag,
+      if (rawNote.isNotEmpty) rawNote,
+    ];
+    final combined = parts.join(' • ');
     final note = isPending
-        ? (rawNote.isEmpty ? _pendingTag : '$_pendingTag $rawNote')
-        : rawNote;
+        ? (combined.isEmpty ? _pendingTag : '$_pendingTag $combined')
+        : combined;
     final dbType =
         _paymentMode == 'per_delivery' ? 'per_delivery' : 'lump_sum';
 
@@ -226,7 +255,10 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
     );
     _amountCtrl.clear();
     _noteCtrl.clear();
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      _selectedProductId = null;
+    });
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -396,6 +428,43 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                             setState(() => _paymentMode = 'pending'),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String?>(
+                    initialValue: _selectedProductId,
+                    isExpanded: true,
+                    style: const TextStyle(
+                      fontFamily: 'NotoSansGujarati',
+                      fontSize: 17,
+                      color: LedgerColors.ink,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: AppStrings.productOptional,
+                      filled: true,
+                      fillColor: LedgerColors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(AppStrings.generalNone),
+                      ),
+                      ..._products.map(
+                        (p) => DropdownMenuItem<String?>(
+                          value: p.id,
+                          child: Text(
+                            p.brand.isEmpty
+                                ? AppStrings.displayName(p.name)
+                                : '${AppStrings.displayName(p.name)} (${p.brand})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => _selectedProductId = v),
                   ),
                   const SizedBox(height: 10),
                   TextField(

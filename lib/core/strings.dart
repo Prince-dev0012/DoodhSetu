@@ -113,6 +113,7 @@ class AppStrings {
   static String get perDelivery => _t('Per Delivery', 'ડિલિવરી વખતે');
   static String get pendingPayment => _t('Pending', 'બાકી');
   static String get lastPayment => _t('Last', 'છેલ્લું');
+  static String get productOptional => _t('Product (Optional)', 'વસ્તુ (મરજિયાત)');
   static String get noteOptional => _t('Note (Optional)', 'નોંધ (મરજિયાત)');
   static String get noPayments =>
       _t('No payments yet', 'હજુ કોઈ ચુકવણી નથી');

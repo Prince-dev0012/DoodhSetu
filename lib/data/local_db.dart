@@ -909,6 +909,34 @@ class LocalDb {
     return map;
   }
 
+  Future<Map<String, ({double received, double pending})>>
+      getPaymentBreakdownByCustomer() async {
+    bool isPendingNote(String? note) => (note ?? '').startsWith('[PENDING]');
+    if (kIsWeb) {
+      await init();
+      final map = <String, ({double received, double pending})>{};
+      for (final p in _webPayments) {
+        final cur = map[p.customerId] ?? (received: 0.0, pending: 0.0);
+        map[p.customerId] = isPendingNote(p.note)
+            ? (received: cur.received, pending: cur.pending + p.amount)
+            : (received: cur.received + p.amount, pending: cur.pending);
+      }
+      return map;
+    }
+    final db = await database;
+    final rows = await db.query('payments', columns: ['customer_id', 'amount', 'note']);
+    final map = <String, ({double received, double pending})>{};
+    for (final r in rows) {
+      final cid = r['customer_id'] as String;
+      final amt = ((r['amount'] as num?) ?? 0).toDouble();
+      final cur = map[cid] ?? (received: 0.0, pending: 0.0);
+      map[cid] = isPendingNote(r['note'] as String?)
+          ? (received: cur.received, pending: cur.pending + amt)
+          : (received: cur.received + amt, pending: cur.pending);
+    }
+    return map;
+  }
+
   Future<Map<String, double>> getPaymentTotalsByCustomer() async {
     if (kIsWeb) {
       await init();
