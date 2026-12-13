@@ -179,8 +179,9 @@ class _RegisterScreenState extends State<RegisterScreen>
       }
       final jama = rowJama[c.id] ?? 0;
       final extraPending = payBreakdown[c.id]?.pending ?? 0;
-      final dailyBaki = orderTotal - jama;
-      final autoBaki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
+      // Baki always adds up from per-customer product rates + extra pending
+      // (no automatic subtraction of Jama).
+      final autoBaki = orderTotal + extraPending;
       final overrideRaw =
           await LocalDb.instance.getMeta('baki_override_${_selectedDate}_${c.id}');
       final overrideVal =

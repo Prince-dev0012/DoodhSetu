@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -16,6 +17,7 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   static const _uuid = Uuid();
   List<Product> _products = [];
+  List<Customer> _customers = [];
   bool _loading = true;
   bool _changed = false;
 
@@ -27,9 +29,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   Future<void> _load() async {
     final list = await LocalDb.instance.getAllProducts();
+    final customers = await LocalDb.instance.getActiveCustomers();
     if (!mounted) return;
     setState(() {
       _products = list;
+      _customers = customers;
       _loading = false;
     });
   }
@@ -38,6 +42,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final isEdit = product != null;
     final nameCtrl = TextEditingController(text: product?.name ?? '');
     final brandCtrl = TextEditingController(text: product?.brand ?? '');
+    final rateCtrls = <String, TextEditingController>{};
+    for (final c in _customers) {
+      double existing = 0;
+      if (product != null) {
+        final custPrices = await LocalPrefs.getCustomerProductPrices(c.id);
+        existing = custPrices[product.id] ?? 0;
+      }
+      rateCtrls[c.id] = TextEditingController(
+        text: existing <= 0 ? '' : formatTotalQty(existing),
+      );
+    }
+    if (!mounted) return;
     String unitType = 'piece';
     bool active = product?.active ?? true;
 
@@ -149,6 +165,87 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       onChanged: (v) => setSheetState(() => active = v),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Customer Rates (₹ / Piece)',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: LedgerColors.paperAlt,
+                        border: Border.all(color: LedgerColors.gridLineStrong),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: _customers.length,
+                        separatorBuilder: (_, _) => const Divider(
+                          height: 1,
+                          color: LedgerColors.gridLine,
+                        ),
+                        itemBuilder: (ctx, i) {
+                          final c = _customers[i];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    AppStrings.displayName(c.name),
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: LedgerColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 88,
+                                  child: TextField(
+                                    controller: rateCtrls[c.id],
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                    textAlign: TextAlign.right,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      prefixText: '₹',
+                                      hintText: '0',
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 8,
+                                      ),
+                                      filled: true,
+                                      fillColor: LedgerColors.white,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   SizedBox(
                     height: 56,
@@ -164,6 +261,16 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           active: active,
                           sortOrder: product?.sortOrder,
                         );
+                        for (final c in _customers) {
+                          final price =
+                              double.tryParse(rateCtrls[c.id]!.text.trim()) ??
+                                  0;
+                          await LocalPrefs.setCustomerProductPrice(
+                            c.id,
+                            targetId,
+                            price,
+                          );
+                        }
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop(true);
                       },
@@ -182,6 +289,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
     Future<void>.delayed(const Duration(milliseconds: 400), () {
       nameCtrl.dispose();
       brandCtrl.dispose();
+      for (final ctrl in rateCtrls.values) {
+        ctrl.dispose();
+      }
     });
 
     if (saved == true) {

@@ -76,8 +76,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),
     );
-    final dailyBaki = orderTotal - jama;
-    final baki = (dailyBaki > 0 ? dailyBaki : 0) + extraPending;
+    // Straight totals (no auto-subtracting Jama from Baki).
+    final baki = orderTotal + extraPending;
 
     if (!mounted) return;
     setState(() {
@@ -152,12 +152,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         duration: const Duration(seconds: 2),
       ),
     );
-  }
-
-  double _calcBaki(double orderTotal, double jamaVal) {
-    final dailyBaki = orderTotal - jamaVal;
-    final total = (dailyBaki > 0 ? dailyBaki : 0) + _extraPending;
-    return total < 0 ? 0 : total;
   }
 
   String _buildBilingualShareText() {
@@ -409,12 +403,20 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                   children: [
                                     Expanded(
                                       child: _StatPill(
+                                        label: AppStrings.totalPriceCol,
+                                        value: '₹${formatTotalQty(totalPrice)}',
+                                        color: LedgerColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _StatPill(
                                         label: AppStrings.jama,
                                         value: '₹${formatTotalQty(_jama)}',
                                         color: LedgerColors.deliveredGreen,
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: _StatPill(
                                         label: AppStrings.baki,
@@ -447,14 +449,10 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                           ),
                                         ),
                                         onChanged: (raw) {
-                                          final j = double.tryParse(raw.trim()) ?? 0;
-                                          final b = _calcBaki(totalPrice, j);
                                           setState(() {
-                                            _jama = j;
-                                            _baki = b;
-                                            _bakiCtrl.text = b <= 0
-                                                ? ''
-                                                : formatTotalQty(b);
+                                            _jama =
+                                                double.tryParse(raw.trim()) ??
+                                                    0;
                                           });
                                         },
                                       ),
