@@ -41,7 +41,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   Map<String, double> _prices = {};
   double _jama = 0;
   double _baki = 0;
-  double _extraPending = 0;
   bool _loading = true;
   bool _savingJama = false;
   bool _changed = false;
@@ -85,7 +84,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       _prices = prices;
       _jama = jama;
       _baki = baki < 0 ? 0 : baki;
-      _extraPending = extraPending;
       _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
       _bakiCtrl.text = _baki <= 0 ? '' : formatTotalQty(_baki);
       _loading = false;
@@ -180,9 +178,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(totalPrice)}',
       );
     }
-    final baki = _calcBaki(totalPrice, _jama);
     buf.writeln('Jama / જમા: ₹${formatTotalQty(_jama)}');
-    buf.writeln('Baki / બાકી: ₹${formatTotalQty(baki)}');
+    buf.writeln('Baki / બાકી: ₹${formatTotalQty(_baki)}');
     return buf.toString();
   }
 
