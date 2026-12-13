@@ -70,8 +70,9 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       widget.customer.id,
       widget.date,
     );
-    final breakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
-    final extraPending = breakdown[widget.customer.id]?.pending ?? 0;
+    final pendingUpToDate =
+        await LocalDb.instance.getPendingByCustomerUpToDate(widget.date);
+    final extraPending = pendingUpToDate[widget.customer.id] ?? 0;
     final orderTotal = widget.products.fold<double>(
       0,
       (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),

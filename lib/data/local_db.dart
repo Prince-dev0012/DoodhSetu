@@ -1142,6 +1142,39 @@ class LocalDb {
         .fold<double>(0, (s, p) => s + p.amount);
   }
 
+  /// Returns total `[PENDING]` amount per customer ONLY for entries dated
+  /// on or before [upToDate], so newer pending amounts never leak backward
+  /// onto older dates.
+  Future<Map<String, double>> getPendingByCustomerUpToDate(
+    String upToDate,
+  ) async {
+    bool isPendingNote(String? note) => (note ?? '').startsWith('[PENDING]');
+    if (kIsWeb) {
+      await init();
+      final map = <String, double>{};
+      for (final p in _webPayments) {
+        if (!isPendingNote(p.note)) continue;
+        if (p.date.compareTo(upToDate) > 0) continue;
+        map[p.customerId] = (map[p.customerId] ?? 0) + p.amount;
+      }
+      return map;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'payments',
+      columns: ['customer_id', 'amount', 'note'],
+      where: "date <= ? AND note LIKE '[PENDING]%'",
+      whereArgs: [upToDate],
+    );
+    final map = <String, double>{};
+    for (final r in rows) {
+      final cid = r['customer_id'] as String;
+      final amt = ((r['amount'] as num?) ?? 0).toDouble();
+      map[cid] = (map[cid] ?? 0) + amt;
+    }
+    return map;
+  }
+
   Future<Map<String, ({double received, double pending})>>
       getPaymentBreakdownByCustomer() async {
     bool isPendingNote(String? note) => (note ?? '').startsWith('[PENDING]');

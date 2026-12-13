@@ -128,7 +128,8 @@ class _RegisterScreenState extends State<RegisterScreen>
     final orders = await LocalDb.instance.getEffectiveOrdersForDate(_selectedDate);
     final dayPayments =
         await LocalDb.instance.getPaymentsForRange(_selectedDate, _selectedDate);
-    final payBreakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
+    final pendingUpToDate =
+        await LocalDb.instance.getPendingByCustomerUpToDate(_selectedDate);
     final extraRow = await LocalPrefs.getManualRowValues(_selectedDate, 'extra');
     final orderRow = await LocalPrefs.getManualRowValues(_selectedDate, 'order');
 
@@ -136,8 +137,8 @@ class _RegisterScreenState extends State<RegisterScreen>
         orders.where((e) => e.quantity > 0).map((e) => e.productId).toSet();
     final orderedCustomerIds =
         orders.where((e) => e.quantity > 0).map((e) => e.customerId).toSet();
-    final pendingCustomerIds = payBreakdown.entries
-        .where((e) => e.value.pending > 0)
+    final pendingCustomerIds = pendingUpToDate.entries
+        .where((e) => e.value > 0)
         .map((e) => e.key)
         .toSet();
 
@@ -182,7 +183,7 @@ class _RegisterScreenState extends State<RegisterScreen>
         orderTotal += e.quantity * (custPrices[e.productId] ?? 0.0);
       }
       final jama = rowJama[c.id] ?? 0;
-      final extraPending = payBreakdown[c.id]?.pending ?? 0;
+      final extraPending = pendingUpToDate[c.id] ?? 0;
       // Straight simple totals: Order Total, manual Jama, and Baki (orderTotal + pending)
       final autoBaki = orderTotal + extraPending;
       final overrideRaw =
