@@ -481,7 +481,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
   final _noteCtrl = TextEditingController();
 
   String _selectedDate = IstDate.today();
-  String _defaultPayType = 'lump_sum';
+  String _defaultPayType = 'per_delivery';
   List<Product> _products = [];
   Map<String, double> _productPrices = {};
   final List<_LineItem> _items = [];
@@ -512,7 +512,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
       _payments = list;
       _products = products;
       _productPrices = prices;
-      _defaultPayType = payTypes[widget.customer.id] ?? 'lump_sum';
+      _defaultPayType = payTypes[widget.customer.id] ?? 'per_delivery';
       _loading = false;
     });
   }

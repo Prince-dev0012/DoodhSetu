@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/date_utils.dart';
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -31,6 +32,7 @@ class CustomerOrderViewScreen extends StatefulWidget {
 
 class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   Map<String, DailyOrderEntry> _orders = {};
+  Map<String, double> _prices = {};
   bool _loading = true;
   bool _changed = false;
 
@@ -45,12 +47,16 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       widget.customer.id,
       widget.date,
     );
+    final prices = await LocalPrefs.getProductPrices();
     if (!mounted) return;
     setState(() {
       _orders = orders;
+      _prices = prices;
       _loading = false;
     });
   }
+
+  double _unitPrice(String productId) => _prices[productId] ?? 50.0;
 
   String _buildBilingualShareText() {
     final buf = StringBuffer();
@@ -58,13 +64,16 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     buf.writeln('${widget.customer.name} — ${IstDate.formatDisplay(widget.date)}');
     buf.writeln('--------------------');
     double total = 0;
+    double totalPrice = 0;
     for (final p in widget.products) {
       final entry = _orders[p.id];
       if (entry == null || entry.quantity <= 0) continue;
+      final linePrice = entry.quantity * _unitPrice(p.id);
       total += entry.quantity;
+      totalPrice += linePrice;
       final brandPart = p.brand.isEmpty ? '' : ' (${p.brand})';
       buf.writeln(
-        '${AppStrings.bilingualName(p.name)}$brandPart: ${formatTotalQty(entry.quantity)} ${AppStrings.bilingualUnitLabel()}',
+        '${AppStrings.bilingualName(p.name)}$brandPart: ${formatTotalQty(entry.quantity)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(linePrice)}',
       );
     }
     if (total <= 0) {
@@ -72,7 +81,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     } else {
       buf.writeln('--------------------');
       buf.writeln(
-        'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()}',
+        'Total / કુલ: ${formatTotalQty(total)} ${AppStrings.bilingualUnitLabel()} — ₹${formatTotalQty(totalPrice)}',
       );
     }
     return buf.toString();
@@ -111,6 +120,10 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
+    final totalPrice = orderedProducts.fold<double>(
+      0,
+      (sum, p) => sum + ((_orders[p.id]?.quantity ?? 0) * _unitPrice(p.id)),
+    );
 
     return PopScope(
       canPop: false,
@@ -143,13 +156,26 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                         ),
                       ),
                     ),
-                    Text(
-                      '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: LedgerColors.terracottaDark,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: LedgerColors.ink,
+                          ),
+                        ),
+                        Text(
+                          '₹${formatTotalQty(totalPrice)}',
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            color: LedgerColors.terracottaDark,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -181,6 +207,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                             itemBuilder: (context, index) {
                               final p = orderedProducts[index];
                               final qty = _orders[p.id]?.quantity ?? 0;
+                              final linePrice = qty * _unitPrice(p.id);
                               return Container(
                                 color: index.isEven
                                     ? LedgerColors.paper
@@ -215,13 +242,26 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                         ],
                                       ),
                                     ),
-                                    Text(
-                                      '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
-                                      style: const TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800,
-                                        color: LedgerColors.ink,
-                                      ),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
+                                          style: const TextStyle(
+                                            fontSize: 19,
+                                            fontWeight: FontWeight.w800,
+                                            color: LedgerColors.ink,
+                                          ),
+                                        ),
+                                        Text(
+                                          '₹${formatTotalQty(linePrice)}',
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: LedgerColors.terracottaDark,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),

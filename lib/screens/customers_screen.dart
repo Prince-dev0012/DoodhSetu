@@ -43,7 +43,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final nameCtrl = TextEditingController(text: customer?.name ?? '');
     final phoneCtrl = TextEditingController(text: customer?.phone ?? '');
     String type = customer?.type ?? 'shop';
-    String payType = (customer != null ? _payTypes[customer.id] : null) ?? 'lump_sum';
+    String payType = (customer != null ? _payTypes[customer.id] : null) ?? 'per_delivery';
     bool active = customer?.active ?? true;
 
     const types = ['hotel', 'dairy', 'shop', 'other'];
