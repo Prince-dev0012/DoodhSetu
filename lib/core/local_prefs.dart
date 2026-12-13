@@ -74,6 +74,9 @@ class LocalPrefs {
     }
     try {
       final list = jsonDecode(raw) as List<dynamic>;
+      if (list.isEmpty) {
+        return defaultDealers.map((e) => Map<String, String>.from(e)).toList();
+      }
       return list
           .map((e) => Map<String, String>.from(e as Map))
           .toList();

@@ -39,6 +39,7 @@ class _DealersScreenState extends State<DealersScreen> {
 
   bool _loading = true;
   bool _saving = false;
+  bool _removeMode = false;
 
   @override
   void initState() {
@@ -94,19 +95,8 @@ class _DealersScreenState extends State<DealersScreen> {
     });
   }
 
-  /// Supports simple `+` and `-` math like `100+20-5` or `+2` in dealer fields.
-  double _evalExpr(String raw) {
-    final cleaned = raw.replaceAll(' ', '');
-    if (cleaned.isEmpty) return 0;
-    final matches = RegExp(r'[+-]?\d*\.?\d+').allMatches(cleaned);
-    double total = 0;
-    for (final m in matches) {
-      total += double.tryParse(m.group(0) ?? '') ?? 0;
-    }
-    return total;
-  }
-
-  double _parse(TextEditingController c) => _evalExpr(c.text);
+  double _parse(TextEditingController c) =>
+      double.tryParse(c.text.trim()) ?? 0;
 
   void _syncDluAuto() {
     if (_dluManualOverride) return;
@@ -164,11 +154,50 @@ class _DealersScreenState extends State<DealersScreen> {
   }
 
   Future<void> _removeDealer(Map<String, String> dealer) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: LedgerColors.paper,
+        title: Text(
+          AppStrings.removeDealer,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: LedgerColors.terracottaDark,
+          ),
+        ),
+        content: Text(
+          '${AppStrings.displayName(dealer['name']!)}?',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: LedgerColors.ink,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(AppStrings.close),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: LedgerColors.terracottaDark,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(AppStrings.removeDealer),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     final next = List<Map<String, String>>.from(_dealers)
       ..removeWhere((d) => d['id'] == dealer['id']);
     await LocalPrefs.saveDealers(next);
     if (!mounted) return;
-    setState(() => _dealers = next);
+    setState(() {
+      _dealers = next;
+      if (_dealers.isEmpty) _removeMode = false;
+    });
   }
 
   Future<void> _save() async {
@@ -338,17 +367,18 @@ class _DealersScreenState extends State<DealersScreen> {
                                               ),
                                             ),
                                           ),
-                                          IconButton(
-                                            tooltip: AppStrings.removeDealer,
-                                            padding: EdgeInsets.zero,
-                                            constraints: const BoxConstraints(),
-                                            icon: const Icon(
-                                              Icons.close,
-                                              size: 20,
-                                              color: LedgerColors.terracottaDark,
+                                          if (_removeMode)
+                                            IconButton(
+                                              tooltip: AppStrings.removeDealer,
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(),
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 22,
+                                                color: LedgerColors.terracottaDark,
+                                              ),
+                                              onPressed: () => _removeDealer(d),
                                             ),
-                                            onPressed: () => _removeDealer(d),
-                                          ),
                                         ],
                                       ),
                                       const SizedBox(height: 4),
@@ -379,7 +409,10 @@ class _DealersScreenState extends State<DealersScreen> {
                                   flex: 2,
                                   child: TextField(
                                     controller: _amountCtrls[id],
-                                    keyboardType: TextInputType.text,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
                                     textAlign: TextAlign.right,
                                     style: const TextStyle(
                                       fontSize: 21,
@@ -388,7 +421,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                     ),
                                     decoration: InputDecoration(
                                       prefixText: '₹',
-                                      hintText: '0 (10+2)',
+                                      hintText: '0',
                                       filled: true,
                                       fillColor: LedgerColors.white,
                                       border: OutlineInputBorder(
@@ -404,13 +437,57 @@ class _DealersScreenState extends State<DealersScreen> {
                         }),
 
                         const SizedBox(height: 4),
-                        SizedBox(
-                          height: 50,
-                          child: OutlinedButton.icon(
-                            onPressed: _addDealerDialog,
-                            icon: const Icon(Icons.add, size: 22),
-                            label: Text(AppStrings.addDealer),
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 50,
+                                child: OutlinedButton.icon(
+                                  onPressed: _addDealerDialog,
+                                  icon: const Icon(Icons.add, size: 22),
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(AppStrings.addDealer),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: SizedBox(
+                                height: 50,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _removeMode
+                                        ? LedgerColors.white
+                                        : LedgerColors.terracottaDark,
+                                    backgroundColor: _removeMode
+                                        ? LedgerColors.terracottaDark
+                                        : null,
+                                    side: const BorderSide(
+                                      color: LedgerColors.terracottaDark,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _removeMode = !_removeMode,
+                                  ),
+                                  icon: Icon(
+                                    _removeMode ? Icons.check : Icons.delete_outline,
+                                    size: 20,
+                                  ),
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      _removeMode
+                                          ? 'Done'
+                                          : 'Remove Dealer',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
 
                         const SizedBox(height: 16),
