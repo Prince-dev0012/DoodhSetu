@@ -66,10 +66,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     final prices =
         await LocalPrefs.getCustomerProductPrices(widget.customer.id);
     final prevDate = IstDate.previousDay(widget.date);
-    var jamaRaw = await LocalDb.instance
+    final jamaRaw = await LocalDb.instance
         .getMeta('table_jama_${widget.date}_${widget.customer.id}');
-    jamaRaw ??= await LocalDb.instance
-        .getMeta('table_jama_${prevDate}_${widget.customer.id}');
     final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
 
     var bakiRaw = await LocalDb.instance
@@ -215,7 +213,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
     final totalPrice = _calcOrderTotal();
-    final baki = _baki;
 
     return PopScope(
       canPop: false,
@@ -394,26 +391,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _StatPill(
-                                        label: AppStrings.jama,
-                                        value: '₹${formatTotalQty(_jama)}',
-                                        color: LedgerColors.deliveredGreen,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _StatPill(
-                                        label: AppStrings.baki,
-                                        value: '₹${formatTotalQty(baki)}',
-                                        color: LedgerColors.terracottaDark,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
                                 Row(
                                   children: [
                                     Expanded(

@@ -168,11 +168,9 @@ class _RegisterScreenState extends State<RegisterScreen>
         orderTotal += e.quantity * (custPrices[e.productId] ?? 0.0);
       }
       // Total ₹ = today's SUM(qty × customer_product_price).
-      // Jama & Baki are 100% manual (prefilled from yesterday if not set yet).
-      var jamaRaw =
+      // Jama is strictly manual (no prefill); Baki prefills from yesterday.
+      final jamaRaw =
           await LocalDb.instance.getMeta('table_jama_${_selectedDate}_${c.id}');
-      jamaRaw ??=
-          await LocalDb.instance.getMeta('table_jama_${prevDate}_${c.id}');
       final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
 
       var bakiRaw = await LocalDb.instance
