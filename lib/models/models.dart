@@ -223,13 +223,15 @@ class ReturnEntry {
 }
 
 /// Format quantity cleanly: `12` instead of `12.0`, `12.5` kept as `12.5`.
-String formatQty(double value) {
-  if (value == 0) return '';
-  if (value == value.roundToDouble()) return value.toInt().toString();
-  return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+String formatQty(double? value) {
+  final v = value ?? 0;
+  if (v == 0) return '';
+  if (v == v.roundToDouble()) return v.toInt().toString();
+  return v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
-String formatTotalQty(double value) {
-  if (value == value.roundToDouble()) return value.toInt().toString();
-  return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+String formatTotalQty(double? value) {
+  final v = value ?? 0;
+  if (v == v.roundToDouble()) return v.toInt().toString();
+  return v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 }
