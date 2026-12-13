@@ -83,7 +83,7 @@ class SyncService {
 
         // Convert SQLite integer booleans (0/1) to JSON booleans for Postgres.
         final pgPayload = _sqliteToPostgresPayload(table, payload);
-        final uri = Uri.parse('$_supabaseUrl/rest/v1/$table');
+        final uri = Uri.parse('$_supabaseUrl/rest/v1/$table?on_conflict=id');
 
         http.Response res;
         if (op == 'INSERT' || op == 'UPDATE') {
@@ -113,7 +113,7 @@ class SyncService {
             configured: true,
             pushed: pushed,
             pulled: pulled,
-            error: 'HTTP ${res.statusCode}',
+            error: '$table HTTP ${res.statusCode}',
           );
         }
       }
