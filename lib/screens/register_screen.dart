@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/date_utils.dart';
 import '../core/local_prefs.dart';
@@ -12,6 +10,7 @@ import '../models/models.dart';
 import 'customer_order_view_screen.dart';
 import 'customers_screen.dart';
 import 'dashboard_screen.dart';
+import 'dealers_screen.dart';
 import 'order_entry_screen.dart';
 import 'payments_screen.dart';
 import 'products_screen.dart';
@@ -46,6 +45,9 @@ class _RegisterScreenState extends State<RegisterScreen>
   double _grandPriceTotal = 0;
   double _grandJamaTotal = 0;
   double _grandBakiTotal = 0;
+  // Manual bottom rows: "Extra" and "Order" (no auto-fill)
+  Map<String, String> _extraRow = {};
+  Map<String, String> _orderRow = {};
 
   // Synchronized scroll controllers for pinned header, pinned name column,
   // scrollable body, and pinned TOTAL row.
@@ -130,6 +132,8 @@ class _RegisterScreenState extends State<RegisterScreen>
     final dayPayments =
         await LocalDb.instance.getPaymentsForRange(_selectedDate, _selectedDate);
     final payBreakdown = await LocalDb.instance.getPaymentBreakdownByCustomer();
+    final extraRow = await LocalPrefs.getManualRowValues(_selectedDate, 'extra');
+    final orderRow = await LocalPrefs.getManualRowValues(_selectedDate, 'order');
 
     final orderedProductIds =
         orders.where((e) => e.quantity > 0).map((e) => e.productId).toSet();
@@ -202,6 +206,8 @@ class _RegisterScreenState extends State<RegisterScreen>
       _grandPriceTotal = grandPriceTotal;
       _grandJamaTotal = grandJamaTotal;
       _grandBakiTotal = grandBakiTotal;
+      _extraRow = extraRow;
+      _orderRow = orderRow;
       _loading = false;
     });
   }
@@ -401,110 +407,39 @@ class _RegisterScreenState extends State<RegisterScreen>
     );
   }
 
-  String _buildDealerNoteText() {
-    final buf = StringBuffer();
-    buf.writeln(AppStrings.appTitle);
-    buf.writeln('${AppStrings.dealerNote} — ${IstDate.formatDisplay(_selectedDate)}');
-    buf.writeln('--------------------');
-    var any = false;
-    for (final p in _products) {
-      final qty = _totals[p.id] ?? 0;
-      if (qty <= 0) continue;
-      any = true;
-      buf.writeln('${AppStrings.displayName(p.name)} (${p.brand}): ${formatTotalQty(qty)} ${AppStrings.unitLabel(p.unitType)}');
-    }
-    if (!any) {
-      buf.writeln(AppStrings.noOrders);
-    }
-    return buf.toString();
+  void _openDealersScreen() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => DealersScreen(initialDate: _selectedDate),
+      ),
+    );
+  }
+
+  Future<void> _editManualCell(String rowKey, Product product) async {
+    final currentMap = rowKey == 'extra' ? _extraRow : _orderRow;
+    final rowTitle = rowKey == 'extra' ? AppStrings.extraRow : AppStrings.orderRow;
+    final val = await showDialog<String>(
+      context: context,
+      builder: (_) => _ManualCellDialog(
+        title: '$rowTitle — ${AppStrings.displayName(product.name)}',
+        initialValue: currentMap[product.id] ?? '',
+      ),
+    );
+    if (val == null) return;
+    await LocalPrefs.setManualRowValue(_selectedDate, rowKey, product.id, val);
+    final updated = await LocalPrefs.getManualRowValues(_selectedDate, rowKey);
+    if (!mounted) return;
+    setState(() {
+      if (rowKey == 'extra') {
+        _extraRow = updated;
+      } else {
+        _orderRow = updated;
+      }
+    });
   }
 
   void _showDealerNoteSheet() {
-    final note = _buildDealerNoteText();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: LedgerColors.paper,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                AppStrings.dealerNote,
-                style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: LedgerColors.ink,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: LedgerColors.white,
-                  border: Border.all(
-                    color: LedgerColors.gridLineStrong,
-                    width: 1.5,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: SelectableText(
-                  note,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    height: 1.45,
-                    color: LedgerColors.ink,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: note));
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              AppStrings.copied,
-                              style: const TextStyle(fontSize: 18),
-                            ),
-                            backgroundColor: LedgerColors.ink,
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy),
-                      label: Text(AppStrings.copy),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () async {
-                        Navigator.of(ctx).pop();
-                        await Share.share(note, subject: AppStrings.dealerNote);
-                      },
-                      icon: const Icon(Icons.share),
-                      label: Text(AppStrings.share),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    _openDealersScreen();
   }
 
   @override
@@ -845,9 +780,40 @@ class _RegisterScreenState extends State<RegisterScreen>
                   child: ListView.builder(
                     controller: _namesVScroll,
                     physics: const ClampingScrollPhysics(),
-                    itemCount: _customers.length,
+                    itemCount: _customers.length + 2,
                     itemExtent: rowH,
                     itemBuilder: (context, r) {
+                      if (r >= _customers.length) {
+                        final isExtra = r == _customers.length;
+                        final label = isExtra
+                            ? AppStrings.extraRow
+                            : AppStrings.orderRow;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          alignment: Alignment.centerLeft,
+                          decoration: const BoxDecoration(
+                            color: LedgerColors.paperHeader,
+                            border: Border(
+                              right: BorderSide(
+                                color: LedgerColors.gridLineStrong,
+                                width: 2,
+                              ),
+                              bottom: BorderSide(
+                                color: LedgerColors.gridLineStrong,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: nameFont,
+                              fontWeight: FontWeight.w900,
+                              color: LedgerColors.terracottaDark,
+                            ),
+                          ),
+                        );
+                      }
                       final customer = _customers[r];
                       return InkWell(
                         onTap: () => _openCustomerView(customer),
@@ -897,9 +863,69 @@ class _RegisterScreenState extends State<RegisterScreen>
                       child: ListView.builder(
                         controller: _bodyVScroll,
                         physics: const ClampingScrollPhysics(),
-                        itemCount: _customers.length,
+                        itemCount: _customers.length + 2,
                         itemExtent: rowH,
                         itemBuilder: (context, r) {
+                          if (r >= _customers.length) {
+                            final rowKey =
+                                r == _customers.length ? 'extra' : 'order';
+                            final values =
+                                rowKey == 'extra' ? _extraRow : _orderRow;
+                            return Row(
+                              children: [
+                                ..._products.map((product) {
+                                  final val = values[product.id] ?? '';
+                                  return InkWell(
+                                    onTap: () =>
+                                        _editManualCell(rowKey, product),
+                                    child: Container(
+                                      width: prodColW,
+                                      height: rowH,
+                                      alignment: Alignment.center,
+                                      decoration: const BoxDecoration(
+                                        color: LedgerColors.paperHeader,
+                                        border: Border(
+                                          right: BorderSide(
+                                            color: LedgerColors.gridLine,
+                                            width: 1.2,
+                                          ),
+                                          bottom: BorderSide(
+                                            color: LedgerColors.gridLineStrong,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        val,
+                                        style: TextStyle(
+                                          fontSize: qtyFont - 1,
+                                          fontWeight: FontWeight.w800,
+                                          color: LedgerColors.terracottaDark,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                                Container(
+                                  width: totalColW * 3,
+                                  height: rowH,
+                                  decoration: const BoxDecoration(
+                                    color: LedgerColors.paperHeader,
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: LedgerColors.gridLineStrong,
+                                        width: 1.8,
+                                      ),
+                                      bottom: BorderSide(
+                                        color: LedgerColors.gridLineStrong,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
                           final customer = _customers[r];
                           final custOrders = _orderMap[customer.id] ?? {};
                           final rowBg = r.isEven
@@ -1223,6 +1249,70 @@ class _RegisterScreenState extends State<RegisterScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ManualCellDialog extends StatefulWidget {
+  final String title;
+  final String initialValue;
+
+  const _ManualCellDialog({
+    required this.title,
+    required this.initialValue,
+  });
+
+  @override
+  State<_ManualCellDialog> createState() => _ManualCellDialogState();
+}
+
+class _ManualCellDialogState extends State<_ManualCellDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: LedgerColors.paper,
+      title: Text(
+        widget.title,
+        style: const TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.w800,
+          color: LedgerColors.ink,
+        ),
+      ),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        decoration: InputDecoration(
+          hintText: '0',
+          filled: true,
+          fillColor: LedgerColors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(AppStrings.close),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(AppStrings.save),
+        ),
+      ],
     );
   }
 }
