@@ -21,9 +21,16 @@ class IstDate {
     return _isoDate.format(parsed.subtract(const Duration(days: 1)));
   }
 
-  static String formatDisplay(String isoDate) {
-    final parsed = _isoDate.parse(isoDate);
-    return _displayDate.format(parsed);
+  static String formatDisplay(String? isoDate) {
+    if (isoDate == null || isoDate.trim().isEmpty) {
+      return _displayDate.format(nowIst());
+    }
+    try {
+      final parsed = _isoDate.parse(isoDate);
+      return _displayDate.format(parsed);
+    } catch (_) {
+      return isoDate;
+    }
   }
 
   static bool isPastDate(String isoDate) => isoDate.compareTo(today()) < 0;
