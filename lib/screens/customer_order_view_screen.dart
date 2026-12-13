@@ -65,18 +65,18 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
     final prices =
         await LocalPrefs.getCustomerProductPrices(widget.customer.id);
-    final jamaRaw = await LocalDb.instance
+    final prevDate = IstDate.previousDay(widget.date);
+    var jamaRaw = await LocalDb.instance
         .getMeta('table_jama_${widget.date}_${widget.customer.id}');
+    jamaRaw ??= await LocalDb.instance
+        .getMeta('table_jama_${prevDate}_${widget.customer.id}');
     final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
-    final orderTotal = widget.products.fold<double>(
-      0,
-      (sum, p) => sum + ((orders[p.id]?.quantity ?? 0) * (prices[p.id] ?? 0.0)),
-    );
-    final bakiRaw = await LocalDb.instance
+
+    var bakiRaw = await LocalDb.instance
         .getMeta('baki_override_${widget.date}_${widget.customer.id}');
-    final baki = bakiRaw == null
-        ? orderTotal
-        : (double.tryParse(bakiRaw) ?? orderTotal);
+    bakiRaw ??= await LocalDb.instance
+        .getMeta('baki_override_${prevDate}_${widget.customer.id}');
+    final baki = bakiRaw == null ? 0.0 : (double.tryParse(bakiRaw) ?? 0.0);
 
     if (!mounted) return;
     setState(() {
@@ -148,10 +148,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
         duration: const Duration(seconds: 2),
       ),
     );
-  }
-
-  double _calcBaki(double orderTotal, double jamaVal) {
-    return orderTotal < 0 ? 0 : orderTotal;
   }
 
   String _buildBilingualShareText() {
@@ -441,14 +437,10 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                           ),
                                         ),
                                         onChanged: (raw) {
-                                          final j = double.tryParse(raw.trim()) ?? 0;
-                                          final b = _calcBaki(totalPrice, j);
                                           setState(() {
-                                            _jama = j;
-                                            _baki = b;
-                                            _bakiCtrl.text = b <= 0
-                                                ? ''
-                                                : formatTotalQty(b);
+                                            _jama =
+                                                double.tryParse(raw.trim()) ??
+                                                    0;
                                           });
                                         },
                                       ),

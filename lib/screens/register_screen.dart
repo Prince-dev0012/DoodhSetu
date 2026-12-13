@@ -159,6 +159,7 @@ class _RegisterScreenState extends State<RegisterScreen>
       }
     }
 
+    final prevDate = IstDate.previousDay(_selectedDate);
     for (final c in customers) {
       final custPrices = await LocalPrefs.getCustomerProductPrices(c.id);
       double orderTotal = 0;
@@ -166,16 +167,20 @@ class _RegisterScreenState extends State<RegisterScreen>
       for (final e in cOrders.values) {
         orderTotal += e.quantity * (custPrices[e.productId] ?? 0.0);
       }
-      // Keep the Register table strictly separate from the Payments screen.
-      // Daily Jama/Baki on this table are stored per-date locally.
-      final jamaRaw =
+      // Total ₹ = today's SUM(qty × customer_product_price).
+      // Jama & Baki are 100% manual (prefilled from yesterday if not set yet).
+      var jamaRaw =
           await LocalDb.instance.getMeta('table_jama_${_selectedDate}_${c.id}');
+      jamaRaw ??=
+          await LocalDb.instance.getMeta('table_jama_${prevDate}_${c.id}');
       final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
-      final overrideRaw =
-          await LocalDb.instance.getMeta('baki_override_${_selectedDate}_${c.id}');
-      final overrideVal =
-          overrideRaw == null ? null : double.tryParse(overrideRaw);
-      final baki = overrideVal ?? orderTotal;
+
+      var bakiRaw = await LocalDb.instance
+          .getMeta('baki_override_${_selectedDate}_${c.id}');
+      bakiRaw ??=
+          await LocalDb.instance.getMeta('baki_override_${prevDate}_${c.id}');
+      final baki = bakiRaw == null ? 0.0 : (double.tryParse(bakiRaw) ?? 0.0);
+
       rowOrderTotals[c.id] = orderTotal;
       rowJama[c.id] = jama;
       rowBaki[c.id] = baki;
