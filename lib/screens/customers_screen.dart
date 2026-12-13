@@ -235,8 +235,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
 
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+    });
 
     if (saved == true) {
       _changed = true;

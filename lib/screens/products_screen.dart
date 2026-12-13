@@ -208,9 +208,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
     );
 
-    nameCtrl.dispose();
-    brandCtrl.dispose();
-    priceCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      nameCtrl.dispose();
+      brandCtrl.dispose();
+      priceCtrl.dispose();
+    });
 
     if (saved == true) {
       _changed = true;

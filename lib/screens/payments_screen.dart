@@ -351,6 +351,101 @@ class _GlowingPendingBadgeState extends State<_GlowingPendingBadge>
   }
 }
 
+class _AddProductQtyDialog extends StatefulWidget {
+  final Product product;
+  final double defaultPrice;
+
+  const _AddProductQtyDialog({
+    required this.product,
+    required this.defaultPrice,
+  });
+
+  @override
+  State<_AddProductQtyDialog> createState() => _AddProductQtyDialogState();
+}
+
+class _AddProductQtyDialogState extends State<_AddProductQtyDialog> {
+  late final TextEditingController _qtyCtrl = TextEditingController(text: '1');
+  late final TextEditingController _priceCtrl = TextEditingController(
+    text: widget.defaultPrice > 0 ? formatTotalQty(widget.defaultPrice) : '',
+  );
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _priceCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.product;
+    return AlertDialog(
+      backgroundColor: LedgerColors.paper,
+      title: Text(
+        p.brand.isEmpty
+            ? AppStrings.displayName(p.name)
+            : '${AppStrings.displayName(p.name)} (${p.brand})',
+        style: const TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          color: LedgerColors.ink,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _qtyCtrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            decoration: InputDecoration(
+              labelText: AppStrings.qty,
+              filled: true,
+              fillColor: LedgerColors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _priceCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            decoration: InputDecoration(
+              labelText: AppStrings.pricePerPiece,
+              filled: true,
+              fillColor: LedgerColors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(AppStrings.close),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final q = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
+            final pr = double.tryParse(_priceCtrl.text.trim()) ?? 0;
+            if (q <= 0) return;
+            Navigator.of(context).pop(
+              _LineItem(product: p, qty: q, unitPrice: pr),
+            );
+          },
+          child: Text(AppStrings.save),
+        ),
+      ],
+    );
+  }
+}
+
 class _LineItem {
   final Product product;
   final double qty;
@@ -515,81 +610,15 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
 
     if (pickedProduct == null || !mounted) return;
 
-    final qtyCtrl = TextEditingController(text: '1');
     final defaultPrice = _productPrices[pickedProduct.id] ?? 0;
-    final priceCtrl = TextEditingController(
-      text: defaultPrice > 0 ? formatTotalQty(defaultPrice) : '',
-    );
 
     final added = await showDialog<_LineItem>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: LedgerColors.paper,
-        title: Text(
-          pickedProduct!.brand.isEmpty
-              ? AppStrings.displayName(pickedProduct.name)
-              : '${AppStrings.displayName(pickedProduct.name)} (${pickedProduct.brand})',
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: LedgerColors.ink,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: qtyCtrl,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-              decoration: InputDecoration(
-                labelText: AppStrings.qty,
-                filled: true,
-                fillColor: LedgerColors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: priceCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(
-                labelText: AppStrings.pricePerPiece,
-                filled: true,
-                fillColor: LedgerColors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(AppStrings.close),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final q = double.tryParse(qtyCtrl.text.trim()) ?? 0;
-              final pr = double.tryParse(priceCtrl.text.trim()) ?? 0;
-              if (q <= 0) return;
-              Navigator.of(ctx).pop(
-                _LineItem(product: pickedProduct!, qty: q, unitPrice: pr),
-              );
-            },
-            child: Text(AppStrings.save),
-          ),
-        ],
+      builder: (_) => _AddProductQtyDialog(
+        product: pickedProduct!,
+        defaultPrice: defaultPrice,
       ),
     );
-
-    qtyCtrl.dispose();
-    priceCtrl.dispose();
 
     if (added == null || !mounted) return;
     setState(() {
