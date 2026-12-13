@@ -443,16 +443,35 @@ class _RegisterScreenState extends State<RegisterScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(AppStrings.appTitle),
-            Text(
-              IstDate.formatDisplay(_selectedDate),
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: LedgerColors.paperHeader,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 36,
+                height: 36,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppStrings.appTitle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    IstDate.formatDisplay(_selectedDate),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: LedgerColors.paperHeader,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
