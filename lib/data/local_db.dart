@@ -704,20 +704,32 @@ class LocalDb {
     return rows.map(Product.fromMap).toList();
   }
 
+  /// Exact photo ledger order for known customers (`bbbb0000-...-0001`..`0027`),
+  /// followed by any newly added customers alphabetically.
+  static int _customerSortCompare(Customer a, Customer b) {
+    const prefix = 'bbbb0000-0000-0000-0000-';
+    final aPhoto = a.id.startsWith(prefix);
+    final bPhoto = b.id.startsWith(prefix);
+    if (aPhoto && bPhoto) return a.id.compareTo(b.id);
+    if (aPhoto) return -1;
+    if (bPhoto) return 1;
+    return a.name.compareTo(b.name);
+  }
+
   Future<List<Customer>> getActiveCustomers() async {
     if (kIsWeb) {
       await init();
       final list = _webCustomers.where((c) => c.active).toList()
-        ..sort((a, b) => a.name.compareTo(b.name));
+        ..sort(_customerSortCompare);
       return list;
     }
     final db = await database;
     final rows = await db.query(
       'customers',
       where: 'active = 1',
-      orderBy: 'name ASC',
+      orderBy: 'id ASC, name ASC',
     );
-    return rows.map(Customer.fromMap).toList();
+    return rows.map(Customer.fromMap).toList()..sort(_customerSortCompare);
   }
 
   Future<List<Customer>> getAllCustomers() async {
@@ -726,16 +738,20 @@ class LocalDb {
       final list = List<Customer>.from(_webCustomers)
         ..sort((a, b) {
           if (a.active != b.active) return a.active ? -1 : 1;
-          return a.name.compareTo(b.name);
+          return _customerSortCompare(a, b);
         });
       return list;
     }
     final db = await database;
     final rows = await db.query(
       'customers',
-      orderBy: 'active DESC, name ASC',
+      orderBy: 'active DESC, id ASC, name ASC',
     );
-    return rows.map(Customer.fromMap).toList();
+    return rows.map(Customer.fromMap).toList()
+      ..sort((a, b) {
+        if (a.active != b.active) return a.active ? -1 : 1;
+        return _customerSortCompare(a, b);
+      });
   }
 
   Future<void> saveCustomer({
