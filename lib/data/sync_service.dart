@@ -72,8 +72,25 @@ class SyncService {
     int pulled = 0;
 
     try {
-      // 1) Push outbox FIFO
+      // 1) Push outbox in dependency order so parent rows (products, customers)
+      // always arrive in Supabase before child rows (orders, payments, returns).
       final pending = await LocalDb.instance.getPendingOutbox();
+      int tablePriority(String t) {
+        switch (t) {
+          case 'products':
+            return 0;
+          case 'customers':
+            return 1;
+          default:
+            return 2;
+        }
+      }
+      pending.sort((a, b) {
+        final pa = tablePriority(a['table_name'] as String);
+        final pb = tablePriority(b['table_name'] as String);
+        if (pa != pb) return pa.compareTo(pb);
+        return (a['seq'] as int).compareTo(b['seq'] as int);
+      });
       for (final item in pending) {
         final seq = item['seq'] as int;
         final table = item['table_name'] as String;
