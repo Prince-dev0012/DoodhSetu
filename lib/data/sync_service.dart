@@ -113,7 +113,7 @@ class SyncService {
             configured: true,
             pushed: pushed,
             pulled: pulled,
-            error: '$table HTTP ${res.statusCode}',
+            error: '$table HTTP ${res.statusCode}: ${res.body}',
           );
         }
       }
