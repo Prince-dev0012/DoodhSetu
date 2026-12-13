@@ -1,0 +1,1325 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/date_utils.dart';
+import '../models/models.dart';
+
+class LocalDb {
+  LocalDb._();
+  static final LocalDb instance = LocalDb._();
+
+  static const _dbName = 'doodhsetu.db';
+  static const _dbVersion = 1;
+  static const _uuid = Uuid();
+
+  Database? _db;
+
+  // Lightweight in-memory fallback used ONLY when previewing on Flutter Web
+  // (`flutter run -d chrome`). Android always uses real on-device SQLite.
+  bool _webInitialized = false;
+  String _webDeviceId = '';
+  final List<Product> _webProducts = [];
+  final List<Customer> _webCustomers = [];
+  final List<DailyOrderEntry> _webOrders = [];
+  final List<Payment> _webPayments = [];
+  final List<ReturnEntry> _webReturns = [];
+  final Map<String, String> _webMeta = {};
+  final List<Map<String, Object?>> _webOutbox = [];
+  int _webOutboxSeq = 0;
+
+  Future<void> init() async {
+    if (kIsWeb) {
+      if (!_webInitialized) {
+        _webDeviceId = _uuid.v4();
+        _seedWebSampleData();
+        _webInitialized = true;
+      }
+      return;
+    }
+    await database;
+  }
+
+  void _seedWebSampleData() {
+    final now = IstDate.nowIsoUtc();
+    final today = IstDate.today();
+    final yesterday = IstDate.yesterday();
+
+    _webProducts.addAll([
+      Product(id: _uuid.v4(), name: 'Milk / દૂધ', brand: 'Gold', unitType: 'piece', sortOrder: 1, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Milk / દૂધ', brand: 'Taaza', unitType: 'piece', sortOrder: 2, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Buttermilk / છાશ', brand: 'Plain', unitType: 'piece', sortOrder: 3, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Dahi / દહીં', brand: 'Masti', unitType: 'piece', sortOrder: 4, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Cow Milk / ગાય દૂધ', brand: 'Fresh', unitType: 'piece', sortOrder: 5, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Milk Crate / ક્રેટ', brand: 'Full', unitType: 'piece', sortOrder: 6, updatedAt: now),
+    ]);
+
+    _webCustomers.addAll([
+      Customer(id: _uuid.v4(), name: 'Shreeji Hotel / શ્રીજી હોટલ', type: 'hotel', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Patel Dairy / પટેલ ડેરી', type: 'dairy', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Ambika Tea / અંબિકા ટી', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Khodiyar Parlor / ખોડિયાર', type: 'dairy', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Ganesh Provision / ગણેશ', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Royal Palace / રોયલ હોટલ', type: 'hotel', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Uma Kirana / ઉમા કિરાણા', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Surya Canteen / સૂર્ય કેન્ટીન', type: 'hotel', updatedAt: now),
+    ]);
+
+    final yMatrix = <List<double>>[
+      [12, 6, 8, 2, 0, 1],
+      [20, 10, 15, 5, 4, 2],
+      [6, 4, 5, 1, 0, 0],
+      [15, 8, 12, 4, 2, 1],
+      [4, 2, 6, 1, 0, 0],
+      [18, 12, 10, 3, 2, 2],
+      [3, 3, 4, 0.5, 0, 0],
+      [10, 5, 8, 2, 1, 1],
+    ];
+    final tMatrix = <List<double>>[
+      [14, 6, 10, 2, 0, 1],
+      [22, 10, 15, 6, 4, 2],
+      [6, 4, 5, 1, 0, 0],
+      [16, 8, 12, 4, 2, 1],
+      [5, 2, 6, 1, 0, 0],
+      [20, 12, 12, 3, 2, 2],
+      [3, 3, 4, 0.5, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+    ];
+
+    void addMatrix(String date, List<List<double>> matrix, {bool allDelivered = false}) {
+      for (var r = 0; r < _webCustomers.length; r++) {
+        for (var c = 0; c < _webProducts.length; c++) {
+          final qty = matrix[r][c];
+          if (qty <= 0) continue;
+          _webOrders.add(DailyOrderEntry(
+            id: _uuid.v4(),
+            date: date,
+            customerId: _webCustomers[r].id,
+            productId: _webProducts[c].id,
+            quantity: qty,
+            unitType: _webProducts[c].unitType,
+            delivered: allDelivered || r < 3,
+            deviceId: _webDeviceId,
+            createdAt: now,
+            updatedAt: now,
+          ));
+        }
+      }
+    }
+
+    addMatrix(yesterday, yMatrix, allDelivered: true);
+    addMatrix(today, tMatrix, allDelivered: false);
+  }
+
+  Future<Database> get database async {
+    if (_db != null) return _db!;
+    final dbPath = await getDatabasesPath();
+    final fullPath = p.join(dbPath, _dbName);
+    _db = await openDatabase(
+      fullPath,
+      version: _dbVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: _onCreate,
+    );
+    return _db!;
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS products (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        brand       TEXT NOT NULL DEFAULT '',
+        unit_type   TEXT NOT NULL CHECK (unit_type IN ('litre', 'kg', 'piece', 'crate')),
+        active      INTEGER NOT NULL DEFAULT 1,
+        sort_order  INTEGER NOT NULL DEFAULT 0,
+        updated_at  TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_products_sort_order ON products (sort_order, name)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS customers (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        phone       TEXT,
+        type        TEXT NOT NULL CHECK (type IN ('hotel', 'dairy', 'shop', 'other')),
+        active      INTEGER NOT NULL DEFAULT 1,
+        updated_at  TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_customers_name ON customers (name)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS daily_order_entries (
+        id                TEXT PRIMARY KEY,
+        date              TEXT NOT NULL,
+        customer_id       TEXT NOT NULL,
+        product_id        TEXT NOT NULL,
+        quantity          REAL NOT NULL CHECK (quantity >= 0),
+        unit_type         TEXT NOT NULL CHECK (unit_type IN ('litre', 'kg', 'piece', 'crate')),
+        delivered         INTEGER NOT NULL DEFAULT 0,
+        correction_of_id  TEXT,
+        device_id         TEXT NOT NULL,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL,
+        FOREIGN KEY (customer_id) REFERENCES customers(id),
+        FOREIGN KEY (product_id) REFERENCES products(id),
+        FOREIGN KEY (correction_of_id) REFERENCES daily_order_entries(id)
+      )
+    ''');
+    await db.execute('''
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_daily_order_original
+      ON daily_order_entries (date, customer_id, product_id)
+      WHERE correction_of_id IS NULL
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_daily_order_date ON daily_order_entries (date)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_daily_order_customer_date ON daily_order_entries (customer_id, date)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS payments (
+        id            TEXT PRIMARY KEY,
+        customer_id   TEXT NOT NULL,
+        date          TEXT NOT NULL,
+        amount        REAL NOT NULL CHECK (amount > 0),
+        note          TEXT,
+        payment_type  TEXT NOT NULL CHECK (payment_type IN ('per_delivery', 'lump_sum')),
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL,
+        FOREIGN KEY (customer_id) REFERENCES customers(id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_payments_customer_date ON payments (customer_id, date DESC)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS returns_breakage (
+        id                TEXT PRIMARY KEY,
+        date              TEXT NOT NULL,
+        product_id        TEXT NOT NULL,
+        customer_id       TEXT,
+        quantity          REAL NOT NULL CHECK (quantity > 0),
+        reason            TEXT NOT NULL DEFAULT '',
+        correction_of_id  TEXT,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL,
+        FOREIGN KEY (product_id) REFERENCES products(id),
+        FOREIGN KEY (customer_id) REFERENCES customers(id),
+        FOREIGN KEY (correction_of_id) REFERENCES returns_breakage(id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_returns_date ON returns_breakage (date DESC)',
+    );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_outbox (
+        seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+        table_name   TEXT NOT NULL,
+        record_id    TEXT NOT NULL,
+        operation    TEXT NOT NULL CHECK (operation IN ('INSERT', 'UPDATE', 'DELETE')),
+        payload_json TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        attempts     INTEGER NOT NULL DEFAULT 0,
+        last_error   TEXT,
+        synced_at    TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_meta (
+        key    TEXT PRIMARY KEY,
+        value  TEXT NOT NULL
+      )
+    ''');
+
+    // Device ID generated once per install.
+    final deviceId = _uuid.v4();
+    await db.insert('sync_meta', {'key': 'device_id', 'value': deviceId});
+
+    await _seedSampleData(db, deviceId);
+  }
+
+  Future<String?> getMeta(String key) async {
+    if (kIsWeb) return _webMeta[key];
+    final db = await database;
+    final rows = await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String;
+  }
+
+  Future<void> setMeta(String key, String value) async {
+    if (kIsWeb) {
+      _webMeta[key] = value;
+      return;
+    }
+    final db = await database;
+    await db.insert(
+      'sync_meta',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  void _queueWebOutbox(String table, String recordId, String op, Map<String, Object?> payload, String now) {
+    _webOutboxSeq++;
+    _webOutbox.add({
+      'seq': _webOutboxSeq,
+      'table_name': table,
+      'record_id': recordId,
+      'operation': op,
+      'payload_json': jsonEncode(payload),
+      'created_at': now,
+      'attempts': 0,
+      'last_error': null,
+      'synced_at': null,
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getPendingOutbox({int limit = 100}) async {
+    if (kIsWeb) {
+      return _webOutbox
+          .where((e) => e['synced_at'] == null)
+          .take(limit)
+          .toList();
+    }
+    final db = await database;
+    return db.query(
+      'sync_outbox',
+      where: 'synced_at IS NULL',
+      orderBy: 'seq ASC',
+      limit: limit,
+    );
+  }
+
+  Future<int> getPendingOutboxCount() async {
+    if (kIsWeb) {
+      return _webOutbox.where((e) => e['synced_at'] == null).length;
+    }
+    final db = await database;
+    final res = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM sync_outbox WHERE synced_at IS NULL',
+    );
+    return (res.first['cnt'] as int?) ?? 0;
+  }
+
+  Future<void> markOutboxSynced(int seq, String syncedAt) async {
+    if (kIsWeb) {
+      final idx = _webOutbox.indexWhere((e) => e['seq'] == seq);
+      if (idx != -1) {
+        _webOutbox[idx]['synced_at'] = syncedAt;
+        _webOutbox[idx]['last_error'] = null;
+      }
+      return;
+    }
+    final db = await database;
+    await db.update(
+      'sync_outbox',
+      {'synced_at': syncedAt, 'last_error': null},
+      where: 'seq = ?',
+      whereArgs: [seq],
+    );
+  }
+
+  Future<void> markOutboxError(int seq, String error) async {
+    if (kIsWeb) {
+      final idx = _webOutbox.indexWhere((e) => e['seq'] == seq);
+      if (idx != -1) {
+        _webOutbox[idx]['attempts'] = ((_webOutbox[idx]['attempts'] as int?) ?? 0) + 1;
+        _webOutbox[idx]['last_error'] = error;
+      }
+      return;
+    }
+    final db = await database;
+    await db.rawUpdate(
+      'UPDATE sync_outbox SET attempts = attempts + 1, last_error = ? WHERE seq = ?',
+      [error, seq],
+    );
+  }
+
+  /// Merges rows pulled from Supabase into SQLite (or in-memory store on web).
+  /// For `daily_order_entries`, append-only correction rows are never overwritten.
+  Future<void> mergePulledRows(
+    String table,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    if (kIsWeb) {
+      for (final raw in rows) {
+        final row = Map<String, Object?>.from(raw);
+        if (table == 'products') {
+          if (row['active'] is bool) row['active'] = (row['active'] as bool) ? 1 : 0;
+          final p = Product.fromMap(row);
+          final idx = _webProducts.indexWhere((e) => e.id == p.id);
+          if (idx == -1) {
+            _webProducts.add(p);
+          } else {
+            _webProducts[idx] = p;
+          }
+        } else if (table == 'customers') {
+          if (row['active'] is bool) row['active'] = (row['active'] as bool) ? 1 : 0;
+          final c = Customer.fromMap(row);
+          final idx = _webCustomers.indexWhere((e) => e.id == c.id);
+          if (idx == -1) {
+            _webCustomers.add(c);
+          } else {
+            _webCustomers[idx] = c;
+          }
+        } else if (table == 'daily_order_entries') {
+          if (row['delivered'] is bool) {
+            row['delivered'] = (row['delivered'] as bool) ? 1 : 0;
+          }
+          final o = DailyOrderEntry.fromMap(row);
+          final idx = _webOrders.indexWhere((e) => e.id == o.id);
+          if (idx == -1) {
+            _webOrders.add(o);
+          } else if (o.correctionOfId == null) {
+            _webOrders[idx] = o;
+          }
+        } else if (table == 'payments') {
+          final pay = Payment.fromMap(row);
+          final idx = _webPayments.indexWhere((e) => e.id == pay.id);
+          if (idx == -1) {
+            _webPayments.add(pay);
+          } else {
+            _webPayments[idx] = pay;
+          }
+        } else if (table == 'returns_breakage') {
+          final ret = ReturnEntry.fromMap(row);
+          final idx = _webReturns.indexWhere((e) => e.id == ret.id);
+          if (idx == -1) {
+            _webReturns.add(ret);
+          } else if (ret.correctionOfId == null) {
+            _webReturns[idx] = ret;
+          }
+        }
+      }
+      return;
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final raw in rows) {
+        final row = Map<String, Object?>.from(raw);
+        if (table == 'products' || table == 'customers') {
+          if (row['active'] is bool) row['active'] = (row['active'] as bool) ? 1 : 0;
+        }
+        if (table == 'daily_order_entries') {
+          if (row['delivered'] is bool) {
+            row['delivered'] = (row['delivered'] as bool) ? 1 : 0;
+          }
+          if (row['correction_of_id'] != null) {
+            await txn.insert(
+              table,
+              row,
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+            continue;
+          }
+        }
+        await txn.insert(
+          table,
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  /// Effective orders across a date range (for Share Table export).
+  Future<List<DailyOrderEntry>> getEffectiveOrdersForRange(
+    String startDate,
+    String endDate, {
+    String? customerId,
+  }) async {
+    if (kIsWeb) {
+      await init();
+      final filtered = _webOrders.where((e) {
+        if (e.date.compareTo(startDate) < 0 || e.date.compareTo(endDate) > 0) {
+          return false;
+        }
+        if (customerId != null && e.customerId != customerId) return false;
+        return true;
+      }).toList()
+        ..sort((a, b) {
+          final cmp = a.createdAt.compareTo(b.createdAt);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      final latest = <String, DailyOrderEntry>{};
+      for (final e in filtered) {
+        latest['${e.date}|${e.customerId}|${e.productId}'] = e;
+      }
+      return latest.values.toList();
+    }
+    final db = await database;
+    final where = customerId == null
+        ? 'date >= ? AND date <= ?'
+        : 'date >= ? AND date <= ? AND customer_id = ?';
+    final args = customerId == null
+        ? [startDate, endDate]
+        : [startDate, endDate, customerId];
+    final rows = await db.query(
+      'daily_order_entries',
+      where: where,
+      whereArgs: args,
+      orderBy: 'created_at ASC, id ASC',
+    );
+    final latest = <String, DailyOrderEntry>{};
+    for (final r in rows) {
+      final e = DailyOrderEntry.fromMap(r);
+      latest['${e.date}|${e.customerId}|${e.productId}'] = e;
+    }
+    return latest.values.toList();
+  }
+
+  /// Imports rows from a Share Table JSON snapshot.
+  /// Skips and counts any row that would duplicate an existing original
+  /// `(date, customer_id, product_id)` entry rather than overwriting it.
+  Future<({int inserted, int skipped})> importOrderRows(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    int inserted = 0;
+    int skipped = 0;
+    final now = IstDate.nowIsoUtc();
+    final deviceId = await getDeviceId();
+
+    if (kIsWeb) {
+      await init();
+      for (final raw in rows) {
+        final date = raw['date'] as String;
+        final customerId = raw['customer_id'] as String;
+        final productId = raw['product_id'] as String;
+        final exists = _webOrders.any(
+          (e) =>
+              e.date == date &&
+              e.customerId == customerId &&
+              e.productId == productId &&
+              e.correctionOfId == null,
+        );
+        if (exists) {
+          skipped++;
+          continue;
+        }
+        _webOrders.add(DailyOrderEntry(
+          id: (raw['id'] as String?) ?? _uuid.v4(),
+          date: date,
+          customerId: customerId,
+          productId: productId,
+          quantity: (raw['quantity'] as num).toDouble(),
+          unitType: (raw['unit_type'] as String?) ?? 'litre',
+          delivered: raw['delivered'] == true || raw['delivered'] == 1,
+          correctionOfId: null,
+          deviceId: deviceId,
+          createdAt: (raw['created_at'] as String?) ?? now,
+          updatedAt: now,
+        ));
+        inserted++;
+      }
+      return (inserted: inserted, skipped: skipped);
+    }
+
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final raw in rows) {
+        final date = raw['date'] as String;
+        final customerId = raw['customer_id'] as String;
+        final productId = raw['product_id'] as String;
+        final existing = await txn.query(
+          'daily_order_entries',
+          columns: ['id'],
+          where:
+              'date = ? AND customer_id = ? AND product_id = ? AND correction_of_id IS NULL',
+          whereArgs: [date, customerId, productId],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          skipped++;
+          continue;
+        }
+        final entry = DailyOrderEntry(
+          id: (raw['id'] as String?) ?? _uuid.v4(),
+          date: date,
+          customerId: customerId,
+          productId: productId,
+          quantity: (raw['quantity'] as num).toDouble(),
+          unitType: (raw['unit_type'] as String?) ?? 'litre',
+          delivered: raw['delivered'] == true || raw['delivered'] == 1,
+          correctionOfId: null,
+          deviceId: deviceId,
+          createdAt: (raw['created_at'] as String?) ?? now,
+          updatedAt: now,
+        );
+        await txn.insert('daily_order_entries', entry.toMap());
+        await txn.insert('sync_outbox', {
+          'table_name': 'daily_order_entries',
+          'record_id': entry.id,
+          'operation': 'INSERT',
+          'payload_json': jsonEncode(entry.toMap()),
+          'created_at': now,
+        });
+        inserted++;
+      }
+    });
+    return (inserted: inserted, skipped: skipped);
+  }
+
+  Future<String> getDeviceId() async {
+    if (kIsWeb) return _webDeviceId;
+    final db = await database;
+    final rows = await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['device_id'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return rows.first['value'] as String;
+    final newId = _uuid.v4();
+    await db.insert('sync_meta', {'key': 'device_id', 'value': newId});
+    return newId;
+  }
+
+  /// Sample starter data so the Register View can be verified immediately.
+  /// All items can be edited or deactivated once Step 3 screens are added.
+  Future<void> _seedSampleData(Database db, String deviceId) async {
+    final now = IstDate.nowIsoUtc();
+    final today = IstDate.today();
+    final yesterday = IstDate.yesterday();
+
+    final sampleProducts = [
+      Product(id: _uuid.v4(), name: 'Milk / દૂધ', brand: 'Gold', unitType: 'piece', sortOrder: 1, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Milk / દૂધ', brand: 'Taaza', unitType: 'piece', sortOrder: 2, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Buttermilk / છાશ', brand: 'Plain', unitType: 'piece', sortOrder: 3, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Dahi / દહીં', brand: 'Masti', unitType: 'piece', sortOrder: 4, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Cow Milk / ગાય દૂધ', brand: 'Fresh', unitType: 'piece', sortOrder: 5, updatedAt: now),
+      Product(id: _uuid.v4(), name: 'Milk Crate / ક્રેટ', brand: 'Full', unitType: 'piece', sortOrder: 6, updatedAt: now),
+    ];
+
+    for (final prod in sampleProducts) {
+      await db.insert('products', prod.toMap());
+    }
+
+    final sampleCustomers = [
+      Customer(id: _uuid.v4(), name: 'Shreeji Hotel / શ્રીજી હોટલ', type: 'hotel', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Patel Dairy / પટેલ ડેરી', type: 'dairy', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Ambika Tea / અંબિકા ટી', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Khodiyar Parlor / ખોડિયાર', type: 'dairy', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Ganesh Provision / ગણેશ', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Royal Palace / રોયલ હોટલ', type: 'hotel', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Uma Kirana / ઉમા કિરાણા', type: 'shop', updatedAt: now),
+      Customer(id: _uuid.v4(), name: 'Surya Canteen / સૂર્ય કેન્ટીન', type: 'hotel', updatedAt: now),
+    ];
+
+    for (final cust in sampleCustomers) {
+      await db.insert('customers', cust.toMap());
+    }
+
+    // Seed yesterday + today sample orders for visual verification of Register View.
+    final yMatrix = <List<double>>[
+      [12, 6, 8, 2, 0, 1],
+      [20, 10, 15, 5, 4, 2],
+      [6, 4, 5, 1, 0, 0],
+      [15, 8, 12, 4, 2, 1],
+      [4, 2, 6, 1, 0, 0],
+      [18, 12, 10, 3, 2, 2],
+      [3, 3, 4, 0.5, 0, 0],
+      [10, 5, 8, 2, 1, 1],
+    ];
+    final tMatrix = <List<double>>[
+      [14, 6, 10, 2, 0, 1],
+      [22, 10, 15, 6, 4, 2],
+      [6, 4, 5, 1, 0, 0],
+      [16, 8, 12, 4, 2, 1],
+      [5, 2, 6, 1, 0, 0],
+      [20, 12, 12, 3, 2, 2],
+      [3, 3, 4, 0.5, 0, 0],
+      [0, 0, 0, 0, 0, 0], // one pending customer to test prefill from yesterday
+    ];
+
+    Future<void> insertMatrix(String date, List<List<double>> matrix, {bool allDelivered = false}) async {
+      for (var r = 0; r < sampleCustomers.length; r++) {
+        for (var c = 0; c < sampleProducts.length; c++) {
+          final qty = matrix[r][c];
+          if (qty <= 0) continue;
+          final entry = DailyOrderEntry(
+            id: _uuid.v4(),
+            date: date,
+            customerId: sampleCustomers[r].id,
+            productId: sampleProducts[c].id,
+            quantity: qty,
+            unitType: sampleProducts[c].unitType,
+            delivered: allDelivered || r < 3,
+            deviceId: deviceId,
+            createdAt: now,
+            updatedAt: now,
+          );
+          await db.insert('daily_order_entries', entry.toMap());
+        }
+      }
+    }
+
+    await insertMatrix(yesterday, yMatrix, allDelivered: true);
+    await insertMatrix(today, tMatrix, allDelivered: false);
+  }
+
+  Future<List<Product>> getActiveProducts() async {
+    if (kIsWeb) {
+      await init();
+      final list = _webProducts.where((p) => p.active).toList()
+        ..sort((a, b) {
+          final cmp = a.sortOrder.compareTo(b.sortOrder);
+          return cmp != 0 ? cmp : a.name.compareTo(b.name);
+        });
+      return list;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      where: 'active = 1',
+      orderBy: 'sort_order ASC, name ASC',
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<List<Customer>> getActiveCustomers() async {
+    if (kIsWeb) {
+      await init();
+      final list = _webCustomers.where((c) => c.active).toList()
+        ..sort((a, b) => a.name.compareTo(b.name));
+      return list;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'customers',
+      where: 'active = 1',
+      orderBy: 'name ASC',
+    );
+    return rows.map(Customer.fromMap).toList();
+  }
+
+  Future<List<Customer>> getAllCustomers() async {
+    if (kIsWeb) {
+      await init();
+      final list = List<Customer>.from(_webCustomers)
+        ..sort((a, b) {
+          if (a.active != b.active) return a.active ? -1 : 1;
+          return a.name.compareTo(b.name);
+        });
+      return list;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'customers',
+      orderBy: 'active DESC, name ASC',
+    );
+    return rows.map(Customer.fromMap).toList();
+  }
+
+  Future<void> saveCustomer({
+    String? id,
+    required String name,
+    String? phone,
+    required String type,
+    bool active = true,
+  }) async {
+    final now = IstDate.nowIsoUtc();
+    final isNew = id == null;
+    final customer = Customer(
+      id: id ?? _uuid.v4(),
+      name: name.trim(),
+      phone: (phone?.trim().isEmpty ?? true) ? null : phone!.trim(),
+      type: type,
+      active: active,
+      updatedAt: now,
+    );
+    if (kIsWeb) {
+      await init();
+      final idx = _webCustomers.indexWhere((c) => c.id == customer.id);
+      if (idx == -1) {
+        _webCustomers.add(customer);
+      } else {
+        _webCustomers[idx] = customer;
+      }
+      _queueWebOutbox('customers', customer.id, isNew ? 'INSERT' : 'UPDATE', customer.toMap(), now);
+      return;
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'customers',
+        customer.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert('sync_outbox', {
+        'table_name': 'customers',
+        'record_id': customer.id,
+        'operation': isNew ? 'INSERT' : 'UPDATE',
+        'payload_json': jsonEncode(customer.toMap()),
+        'created_at': now,
+      });
+    });
+  }
+
+  Future<List<Product>> getAllProducts() async {
+    if (kIsWeb) {
+      await init();
+      final list = List<Product>.from(_webProducts)
+        ..sort((a, b) {
+          if (a.active != b.active) return a.active ? -1 : 1;
+          final cmp = a.sortOrder.compareTo(b.sortOrder);
+          return cmp != 0 ? cmp : a.name.compareTo(b.name);
+        });
+      return list;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      orderBy: 'active DESC, sort_order ASC, name ASC',
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<void> saveProduct({
+    String? id,
+    required String name,
+    required String brand,
+    required String unitType,
+    bool active = true,
+    int? sortOrder,
+  }) async {
+    final now = IstDate.nowIsoUtc();
+    final isNew = id == null;
+    final productId = id ?? _uuid.v4();
+    if (kIsWeb) {
+      await init();
+      final order = sortOrder ?? (_webProducts.length + 1);
+      final product = Product(
+        id: productId,
+        name: name.trim(),
+        brand: brand.trim(),
+        unitType: unitType,
+        active: active,
+        sortOrder: order,
+        updatedAt: now,
+      );
+      final idx = _webProducts.indexWhere((p) => p.id == product.id);
+      if (idx == -1) {
+        _webProducts.add(product);
+      } else {
+        _webProducts[idx] = product;
+      }
+      _queueWebOutbox('products', product.id, isNew ? 'INSERT' : 'UPDATE', product.toMap(), now);
+      return;
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      int order = sortOrder ?? 0;
+      if (sortOrder == null && isNew) {
+        final res = await txn.rawQuery(
+          'SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM products',
+        );
+        order = (res.first['next_order'] as int?) ?? 1;
+      }
+      final product = Product(
+        id: productId,
+        name: name.trim(),
+        brand: brand.trim(),
+        unitType: unitType,
+        active: active,
+        sortOrder: order,
+        updatedAt: now,
+      );
+      await txn.insert(
+        'products',
+        product.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert('sync_outbox', {
+        'table_name': 'products',
+        'record_id': product.id,
+        'operation': isNew ? 'INSERT' : 'UPDATE',
+        'payload_json': jsonEncode(product.toMap()),
+        'created_at': now,
+      });
+    });
+  }
+
+  Future<List<Payment>> getPaymentsForCustomer(String customerId) async {
+    if (kIsWeb) {
+      await init();
+      final list = _webPayments
+          .where((p) => p.customerId == customerId)
+          .toList()
+        ..sort((a, b) {
+          final cmp = b.date.compareTo(a.date);
+          return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+        });
+      return list;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'payments',
+      where: 'customer_id = ?',
+      whereArgs: [customerId],
+      orderBy: 'date DESC, created_at DESC',
+    );
+    return rows.map(Payment.fromMap).toList();
+  }
+
+  Future<Map<String, double>> getPaymentTotalsByCustomer() async {
+    if (kIsWeb) {
+      await init();
+      final totals = <String, double>{};
+      for (final p in _webPayments) {
+        totals[p.customerId] = (totals[p.customerId] ?? 0) + p.amount;
+      }
+      return totals;
+    }
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT customer_id, SUM(amount) AS total FROM payments GROUP BY customer_id',
+    );
+    return {
+      for (final r in rows)
+        r['customer_id'] as String: ((r['total'] as num?) ?? 0).toDouble(),
+    };
+  }
+
+  Future<void> addPayment({
+    required String customerId,
+    required String date,
+    required double amount,
+    required String paymentType,
+    String? note,
+  }) async {
+    final now = IstDate.nowIsoUtc();
+    final payment = Payment(
+      id: _uuid.v4(),
+      customerId: customerId,
+      date: date,
+      amount: amount,
+      note: (note?.trim().isEmpty ?? true) ? null : note!.trim(),
+      paymentType: paymentType,
+      createdAt: now,
+      updatedAt: now,
+    );
+    if (kIsWeb) {
+      await init();
+      _webPayments.add(payment);
+      _queueWebOutbox('payments', payment.id, 'INSERT', payment.toMap(), now);
+      return;
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert('payments', payment.toMap());
+      await txn.insert('sync_outbox', {
+        'table_name': 'payments',
+        'record_id': payment.id,
+        'operation': 'INSERT',
+        'payload_json': jsonEncode(payment.toMap()),
+        'created_at': now,
+      });
+    });
+  }
+
+  Future<List<ReturnEntry>> getRecentReturns({int limit = 50}) async {
+    if (kIsWeb) {
+      await init();
+      final list = List<ReturnEntry>.from(_webReturns)
+        ..sort((a, b) {
+          final cmp = b.date.compareTo(a.date);
+          return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+        });
+      return list.take(limit).toList();
+    }
+    final db = await database;
+    final rows = await db.query(
+      'returns_breakage',
+      orderBy: 'date DESC, created_at DESC',
+      limit: limit,
+    );
+    return rows.map(ReturnEntry.fromMap).toList();
+  }
+
+  Future<List<Payment>> getPaymentsForRange(
+    String startDate,
+    String endDate,
+  ) async {
+    if (kIsWeb) {
+      await init();
+      return _webPayments
+          .where((p) =>
+              p.date.compareTo(startDate) >= 0 &&
+              p.date.compareTo(endDate) <= 0)
+          .toList();
+    }
+    final db = await database;
+    final rows = await db.query(
+      'payments',
+      where: 'date >= ? AND date <= ?',
+      whereArgs: [startDate, endDate],
+      orderBy: 'date DESC, created_at DESC',
+    );
+    return rows.map(Payment.fromMap).toList();
+  }
+
+  Future<List<ReturnEntry>> getReturnsForRange(
+    String startDate,
+    String endDate,
+  ) async {
+    if (kIsWeb) {
+      await init();
+      return _webReturns
+          .where((r) =>
+              r.date.compareTo(startDate) >= 0 &&
+              r.date.compareTo(endDate) <= 0)
+          .toList();
+    }
+    final db = await database;
+    final rows = await db.query(
+      'returns_breakage',
+      where: 'date >= ? AND date <= ?',
+      whereArgs: [startDate, endDate],
+      orderBy: 'date DESC, created_at DESC',
+    );
+    return rows.map(ReturnEntry.fromMap).toList();
+  }
+
+  Future<void> addReturnEntry({
+    required String date,
+    required String productId,
+    String? customerId,
+    required double quantity,
+    required String reason,
+  }) async {
+    final now = IstDate.nowIsoUtc();
+    final entry = ReturnEntry(
+      id: _uuid.v4(),
+      date: date,
+      productId: productId,
+      customerId: customerId,
+      quantity: quantity,
+      reason: reason.trim(),
+      correctionOfId: null,
+      createdAt: now,
+      updatedAt: now,
+    );
+    if (kIsWeb) {
+      await init();
+      _webReturns.add(entry);
+      _queueWebOutbox('returns_breakage', entry.id, 'INSERT', entry.toMap(), now);
+      return;
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert('returns_breakage', entry.toMap());
+      await txn.insert('sync_outbox', {
+        'table_name': 'returns_breakage',
+        'record_id': entry.id,
+        'operation': 'INSERT',
+        'payload_json': jsonEncode(entry.toMap()),
+        'created_at': now,
+      });
+    });
+  }
+
+  /// Resolves append-only corrections so each (customer_id, product_id) returns
+  /// the latest row by (created_at, id) for the given date.
+  Future<List<DailyOrderEntry>> getEffectiveOrdersForDate(String date) async {
+    if (kIsWeb) {
+      await init();
+      final rows = _webOrders.where((e) => e.date == date).toList()
+        ..sort((a, b) {
+          final cmp = a.createdAt.compareTo(b.createdAt);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      final latestByKey = <String, DailyOrderEntry>{};
+      for (final entry in rows) {
+        latestByKey['${entry.customerId}|${entry.productId}'] = entry;
+      }
+      return latestByKey.values.toList();
+    }
+    final db = await database;
+    final rows = await db.query(
+      'daily_order_entries',
+      where: 'date = ?',
+      whereArgs: [date],
+      orderBy: 'created_at ASC, id ASC',
+    );
+    final latestByKey = <String, DailyOrderEntry>{};
+    for (final row in rows) {
+      final entry = DailyOrderEntry.fromMap(row);
+      latestByKey['${entry.customerId}|${entry.productId}'] = entry;
+    }
+    return latestByKey.values.toList();
+  }
+
+  /// Returns a map of productId -> effective DailyOrderEntry for one customer & date.
+  Future<Map<String, DailyOrderEntry>> getEffectiveOrdersForCustomerDate(
+    String customerId,
+    String date,
+  ) async {
+    if (kIsWeb) {
+      await init();
+      final rows = _webOrders
+          .where((e) => e.customerId == customerId && e.date == date)
+          .toList()
+        ..sort((a, b) {
+          final cmp = a.createdAt.compareTo(b.createdAt);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      final latestByProduct = <String, DailyOrderEntry>{};
+      for (final entry in rows) {
+        latestByProduct[entry.productId] = entry;
+      }
+      return latestByProduct;
+    }
+    final db = await database;
+    final rows = await db.query(
+      'daily_order_entries',
+      where: 'customer_id = ? AND date = ?',
+      whereArgs: [customerId, date],
+      orderBy: 'created_at ASC, id ASC',
+    );
+    final latestByProduct = <String, DailyOrderEntry>{};
+    for (final row in rows) {
+      final entry = DailyOrderEntry.fromMap(row);
+      latestByProduct[entry.productId] = entry;
+    }
+    return latestByProduct;
+  }
+
+  /// Saves all product quantities for a single customer + date.
+  /// - Today/future: upserts the original row in-place.
+  /// - Past date: inserts an append-only correction row referencing
+  ///   `correction_of_id` (matching Postgres day-close trigger).
+  /// Also queues each write in `sync_outbox`.
+  Future<void> saveCustomerOrders({
+    required String date,
+    required String customerId,
+    required List<Product> products,
+    required Map<String, double> quantities,
+    required bool delivered,
+  }) async {
+    if (kIsWeb) {
+      await init();
+      final now = IstDate.nowIsoUtc();
+      final isPast = IstDate.isPastDate(date);
+      for (final product in products) {
+        final qty = quantities[product.id] ?? 0;
+        final origIdx = _webOrders.indexWhere(
+          (e) =>
+              e.date == date &&
+              e.customerId == customerId &&
+              e.productId == product.id &&
+              e.correctionOfId == null,
+        );
+        final matching = _webOrders
+            .where((e) =>
+                e.date == date &&
+                e.customerId == customerId &&
+                e.productId == product.id)
+            .toList()
+          ..sort((a, b) {
+            final cmp = b.createdAt.compareTo(a.createdAt);
+            return cmp != 0 ? cmp : b.id.compareTo(a.id);
+          });
+
+        if (origIdx == -1 && qty <= 0) continue;
+
+        if (isPast) {
+          if (matching.isEmpty) continue;
+          final prev = matching.first;
+          if (prev.quantity == qty && prev.delivered == delivered) continue;
+          final corr = DailyOrderEntry(
+            id: _uuid.v4(),
+            date: date,
+            customerId: customerId,
+            productId: product.id,
+            quantity: qty,
+            unitType: product.unitType,
+            delivered: delivered,
+            correctionOfId: origIdx != -1 ? _webOrders[origIdx].id : prev.id,
+            deviceId: _webDeviceId,
+            createdAt: now,
+            updatedAt: now,
+          );
+          _webOrders.add(corr);
+          _queueWebOutbox('daily_order_entries', corr.id, 'INSERT', corr.toMap(), now);
+        } else {
+          if (origIdx != -1) {
+            final orig = _webOrders[origIdx];
+            final upd = DailyOrderEntry(
+              id: orig.id,
+              date: orig.date,
+              customerId: orig.customerId,
+              productId: orig.productId,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: _webDeviceId,
+              createdAt: orig.createdAt,
+              updatedAt: now,
+            );
+            _webOrders[origIdx] = upd;
+            _queueWebOutbox('daily_order_entries', upd.id, 'UPDATE', upd.toMap(), now);
+          } else if (qty > 0) {
+            final entry = DailyOrderEntry(
+              id: _uuid.v4(),
+              date: date,
+              customerId: customerId,
+              productId: product.id,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: _webDeviceId,
+              createdAt: now,
+              updatedAt: now,
+            );
+            _webOrders.add(entry);
+            _queueWebOutbox('daily_order_entries', entry.id, 'INSERT', entry.toMap(), now);
+          }
+        }
+      }
+      return;
+    }
+    final db = await database;
+    final deviceId = await getDeviceId();
+    final now = IstDate.nowIsoUtc();
+    final isPast = IstDate.isPastDate(date);
+
+    await db.transaction((txn) async {
+      for (final product in products) {
+        final qty = quantities[product.id] ?? 0;
+
+        // Check if an original row already exists.
+        final existingOrigRows = await txn.query(
+          'daily_order_entries',
+          where: 'date = ? AND customer_id = ? AND product_id = ? AND correction_of_id IS NULL',
+          whereArgs: [date, customerId, product.id],
+          limit: 1,
+        );
+
+        // Latest effective row (might be a correction).
+        final latestRows = await txn.query(
+          'daily_order_entries',
+          where: 'date = ? AND customer_id = ? AND product_id = ?',
+          whereArgs: [date, customerId, product.id],
+          orderBy: 'created_at DESC, id DESC',
+          limit: 1,
+        );
+
+        if (existingOrigRows.isEmpty && qty <= 0) {
+          // Nothing existed and user left it 0 — skip.
+          continue;
+        }
+
+        if (isPast) {
+          // Skip if unchanged from latest.
+          if (latestRows.isNotEmpty) {
+            final prev = DailyOrderEntry.fromMap(latestRows.first);
+            if (prev.quantity == qty && prev.delivered == delivered) continue;
+            final correction = DailyOrderEntry(
+              id: _uuid.v4(),
+              date: date,
+              customerId: customerId,
+              productId: product.id,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: existingOrigRows.isNotEmpty
+                  ? existingOrigRows.first['id'] as String
+                  : prev.id,
+              deviceId: deviceId,
+              createdAt: now,
+              updatedAt: now,
+            );
+            await txn.insert('daily_order_entries', correction.toMap());
+            await txn.insert('sync_outbox', {
+              'table_name': 'daily_order_entries',
+              'record_id': correction.id,
+              'operation': 'INSERT',
+              'payload_json': jsonEncode(correction.toMap()),
+              'created_at': now,
+            });
+          } else {
+            // Rare case: adding a brand-new entry on a past date is blocked by
+            // the Postgres trigger unless correction_of_id is set. Skip safely.
+            continue;
+          }
+        } else {
+          if (existingOrigRows.isNotEmpty) {
+            final orig = DailyOrderEntry.fromMap(existingOrigRows.first);
+            if (orig.quantity == qty && orig.delivered == delivered) continue;
+            final updated = DailyOrderEntry(
+              id: orig.id,
+              date: orig.date,
+              customerId: orig.customerId,
+              productId: orig.productId,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: deviceId,
+              createdAt: orig.createdAt,
+              updatedAt: now,
+            );
+            await txn.update(
+              'daily_order_entries',
+              updated.toMap(),
+              where: 'id = ?',
+              whereArgs: [orig.id],
+            );
+            await txn.insert('sync_outbox', {
+              'table_name': 'daily_order_entries',
+              'record_id': updated.id,
+              'operation': 'UPDATE',
+              'payload_json': jsonEncode(updated.toMap()),
+              'created_at': now,
+            });
+          } else if (qty > 0) {
+            final entry = DailyOrderEntry(
+              id: _uuid.v4(),
+              date: date,
+              customerId: customerId,
+              productId: product.id,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: deviceId,
+              createdAt: now,
+              updatedAt: now,
+            );
+            await txn.insert('daily_order_entries', entry.toMap());
+            await txn.insert('sync_outbox', {
+              'table_name': 'daily_order_entries',
+              'record_id': entry.id,
+              'operation': 'INSERT',
+              'payload_json': jsonEncode(entry.toMap()),
+              'created_at': now,
+            });
+          }
+        }
+      }
+    });
+  }
+}

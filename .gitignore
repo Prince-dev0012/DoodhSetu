@@ -1,0 +1,29 @@
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+github-recovery-codes.txt
+*recovery-codes*
+rclone.conf
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Android
+android/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.vscode/

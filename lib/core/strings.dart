@@ -1,0 +1,185 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/local_db.dart';
+
+enum AppLang { en, gu }
+
+/// Single-language strings controlled from Settings.
+/// Default is English (`AppLang.en`); switchable to Gujarati (`AppLang.gu`).
+class AppStrings {
+  AppStrings._();
+
+  static const String _metaKey = 'app_lang';
+  static final ValueNotifier<AppLang> language =
+      ValueNotifier<AppLang>(AppLang.en);
+
+  static bool get isGu => language.value == AppLang.gu;
+
+  static Future<void> load() async {
+    final saved = await LocalDb.instance.getMeta(_metaKey);
+    if (saved == 'gu') {
+      language.value = AppLang.gu;
+    } else {
+      language.value = AppLang.en;
+    }
+  }
+
+  static Future<void> setLanguage(AppLang lang) async {
+    language.value = lang;
+    await LocalDb.instance.setMeta(_metaKey, lang == AppLang.gu ? 'gu' : 'en');
+  }
+
+  static String _t(String en, String gu) => isGu ? gu : en;
+
+  /// If a name is stored as `"English / ગુજરાતી"`, displays only the active
+  /// language. Single-language names entered by the user display unchanged.
+  static String displayName(String raw) {
+    final sep = raw.indexOf(' / ');
+    if (sep == -1) return raw;
+    final en = raw.substring(0, sep).trim();
+    final gu = raw.substring(sep + 3).trim();
+    return isGu ? (gu.isEmpty ? en : gu) : (en.isEmpty ? gu : en);
+  }
+
+  // General
+  static String get appTitle => _t('DoodhSetu', 'દૂધસેતુ');
+  static String get menu => _t('Menu', 'મેનૂ');
+  static String get today => _t('Today', 'આજે');
+  static String get yesterday => _t('Yesterday', 'ગઈકાલે');
+  static String get pickDate => _t('Date', 'તારીખ');
+  static String get thisMonth => _t('This Month', 'આ મહિનો');
+  static String get custom => _t('Custom', 'તારીખ પસંદ');
+  static String get total => _t('Total', 'કુલ');
+  static String get all => _t('All', 'બધા');
+  static String get customer => _t('Customer', 'ગ્રાહક');
+  static String get customers => _t('Customers', 'ગ્રાહકો');
+  static String get products => _t('Products', 'વસ્તુઓ');
+  static String get payments => _t('Payments', 'ચુકવણી');
+  static String get returnsLabel => _t('Returns', 'પરત');
+  static String get shareTable => _t('Share Table', 'ટેબલ શેર કરો');
+  static String get importLabel => _t('Import', 'આયાત');
+  static String get exportBackup => _t('Export Backup', 'બેકઅપ કાઢો');
+  static String get settings => _t('Settings', 'સેટિંગ્સ');
+
+  // Actions
+  static String get newOrder => _t('+ New Order', '+ નવો ઓર્ડર');
+  static String get editOrder => _t('Edit Order', 'ઓર્ડર સુધારો');
+  static String get edit => _t('Edit', 'સુધારો');
+  static String get viewOrder => _t('Order', 'ઓર્ડર');
+  static String get dealerNote => _t('Dealer Note', 'ડીલર નોટ');
+  static String get save => _t('Save', 'સાચવો');
+  static String get saved => _t('Saved', 'સચવાઈ ગયું');
+  static String get copy => _t('Copy', 'કોપી');
+  static String get copied => _t('Copied', 'કોપી થયું');
+  static String get share => _t('Share', 'શેર');
+  static String get shareText => _t('Share Text', 'ટેક્સ્ટ શેર કરો');
+  static String get change => _t('Change', 'બદલો');
+  static String get close => _t('Close', 'બંધ કરો');
+  static String get zoomReset => _t('Reset', 'મૂળ કદ');
+
+  // Orders
+  static String get delivered => _t('Delivered', 'પહોંચાડ્યું');
+  static String get selectCustomer => _t('Pick Customer', 'ગ્રાહક પસંદ કરો');
+  static String get prefilledHint =>
+      _t('Prefilled from yesterday', 'ગઈકાલનો ઓર્ડર ભરેલો છે');
+  static String get pastDayCorrectionHint => _t(
+        'Past day: saves as correction',
+        'પાછલો દિવસ: સુધારા તરીકે સચવાશે',
+      );
+  static String get noOrders => _t('No orders yet', 'હજુ કોઈ ઓર્ડર નથી');
+
+  // Customers & Products
+  static String get addCustomer => _t('+ Add Customer', '+ ગ્રાહક ઉમેરો');
+  static String get editCustomer => _t('Edit Customer', 'ગ્રાહક સુધારો');
+  static String get noCustomers => _t('No customers', 'કોઈ ગ્રાહક નથી');
+  static String get name => _t('Name', 'નામ');
+  static String get type => _t('Type', 'પ્રકાર');
+  static String get phoneOptional => _t('Phone (Optional)', 'ફોન (મરજિયાત)');
+  static String get active => _t('Active', 'ચાલુ');
+  static String get inactive => _t('Inactive', 'બંધ');
+
+  static String get addProduct => _t('+ Add Product', '+ વસ્તુ ઉમેરો');
+  static String get editProduct => _t('Edit Product', 'વસ્તુ સુધારો');
+  static String get noProducts => _t('No products', 'કોઈ વસ્તુ નથી');
+  static String get productName => _t('Product Name', 'વસ્તુનું નામ');
+  static String get brand => _t('Brand', 'બ્રાન્ડ');
+  static String get unit => _t('Unit', 'એકમ');
+
+  // Payments & Returns
+  static String get received => _t('Received', 'મળેલ');
+  static String get runningTotal => _t('Running Total', 'કુલ મળેલ');
+  static String get amount => _t('Amount', 'રકમ');
+  static String get lumpSum => _t('Lump Sum', 'એકસાથે');
+  static String get perDelivery => _t('Per Delivery', 'ડિલિવરી વખતે');
+  static String get noteOptional => _t('Note (Optional)', 'નોંધ (મરજિયાત)');
+  static String get noPayments =>
+      _t('No payments yet', 'હજુ કોઈ ચુકવણી નથી');
+  static String get customerOptional =>
+      _t('Customer (Optional)', 'ગ્રાહક (મરજિયાત)');
+  static String get generalNone => _t('General / None', 'સામાન્ય');
+  static String get qty => _t('Qty', 'જથ્થો');
+  static String get reason => _t('Reason', 'કારણ');
+  static String get noReturns => _t('No returns yet', 'હજુ કોઈ પરત નથી');
+
+  // Settings
+  static String get languageTitle => _t('Language', 'ભાષા');
+  static String get textButtonSize =>
+      _t('Text & Button Size', 'અક્ષર અને બટનનું કદ');
+  static String get smaller => _t('Smaller', 'નાનું');
+  static String get bigger => _t('Bigger', 'મોટું');
+  static String get backupStatus => _t('Backup Status', 'બેકઅપ સ્થિતિ');
+  static String get cloudSync => _t('Cloud Sync', 'ક્લાઉડ સિંક');
+  static String get connected => _t('Connected', 'જોડાયેલ');
+  static String get offlineOnly => _t('Offline only', 'ફક્ત ફોનમાં');
+  static String get pending => _t('Pending', 'બાકી');
+  static String get lastSync => _t('Last Sync', 'છેલ્લું સિંક');
+  static String get never => _t('Never', 'હજુ નહીં');
+  static String get nightlyBackup => _t('Nightly Backup', 'રાત્રે બેકઅપ');
+  static String get syncNow => _t('Sync Now', 'હમણાં સિંક કરો');
+  static String get syncOfflineNote =>
+      _t('Offline mode (no Supabase keys in build)', 'ઓફલાઇન મોડ');
+  static String get synced => _t('Synced', 'સિંક થયું');
+  static String get syncFailed => _t('Sync failed', 'સિંક નિષ્ફળ');
+  static String get imported => _t('Imported', 'આયાત');
+  static String get skippedDuplicates =>
+      _t('Skipped duplicates', 'ડુપ્લિકેટ છોડ્યા');
+  static String get importError => _t('Import error', 'આયાત ભૂલ');
+
+  // Dashboard / Reports
+  static String get dashboard => _t('Reports Dashboard', 'રિપોર્ટ ડેશબોર્ડ');
+  static String get openDashboard => _t('Open Reports Dashboard', 'રિપોર્ટ ડેશબોર્ડ ખોલો');
+  static String get periodDay => _t('Day', 'દિવસ');
+  static String get periodWeek => _t('Week', 'અઠવાડિયું');
+  static String get periodMonth => _t('Month', 'મહિનો');
+  static String get periodYear => _t('Year', 'વર્ષ');
+  static String get totalOrdersQty => _t('Total Qty Ordered', 'કુલ ઓર્ડર જથ્થો');
+  static String get activeCustomersCount => _t('Active Customers', 'ગ્રાહકો');
+  static String get totalPaymentsReceived => _t('Payments Received', 'મળેલ ચુકવણી');
+  static String get totalReturnsQty => _t('Returns Qty', 'પરત જથ્થો');
+  static String get byProduct => _t('By Product', 'વસ્તુ મુજબ');
+  static String get byCustomer => _t('By Customer', 'ગ્રાહક મુજબ');
+  static String get noDataPeriod => _t('No data for this period', 'આ સમયગાળામાં કોઈ માહિતી નથી');
+
+  static String unitLabel(String unitType) {
+    return _t('Piece', 'નંગ');
+  }
+
+  /// Always bilingual label for per-customer shared order notes.
+  static String bilingualUnitLabel() => 'Piece / નંગ';
+
+  /// Always bilingual name helper (shows both English & Gujarati when present).
+  static String bilingualName(String raw) => raw;
+
+  static String customerTypeLabel(String type) {
+    switch (type) {
+      case 'hotel':
+        return _t('Hotel', 'હોટલ');
+      case 'dairy':
+        return _t('Dairy', 'ડેરી');
+      case 'shop':
+        return _t('Shop', 'દુકાન');
+      default:
+        return _t('Other', 'અન્ય');
+    }
+  }
+}
