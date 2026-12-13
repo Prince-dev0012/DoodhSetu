@@ -1199,7 +1199,26 @@ class LocalDb {
         if (origIdx == -1 && qty <= 0) continue;
 
         if (isPast) {
-          if (matching.isEmpty) continue;
+          if (matching.isEmpty) {
+            // Allow adding a new product entry on yesterday / any past day.
+            if (qty <= 0) continue;
+            final entry = DailyOrderEntry(
+              id: _uuid.v4(),
+              date: date,
+              customerId: customerId,
+              productId: product.id,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: _webDeviceId,
+              createdAt: now,
+              updatedAt: now,
+            );
+            _webOrders.add(entry);
+            _queueWebOutbox('daily_order_entries', entry.id, 'INSERT', entry.toMap(), now);
+            continue;
+          }
           final prev = matching.first;
           if (prev.quantity == qty && prev.delivered == delivered) continue;
           final corr = DailyOrderEntry(
@@ -1316,9 +1335,30 @@ class LocalDb {
               'created_at': now,
             });
           } else {
-            // Rare case: adding a brand-new entry on a past date is blocked by
-            // the Postgres trigger unless correction_of_id is set. Skip safely.
-            continue;
+            // Allow adding a brand-new product entry on yesterday / any past day
+            // locally so edits like "add 10 pieces to yesterday" always work.
+            if (qty <= 0) continue;
+            final entry = DailyOrderEntry(
+              id: _uuid.v4(),
+              date: date,
+              customerId: customerId,
+              productId: product.id,
+              quantity: qty,
+              unitType: product.unitType,
+              delivered: delivered,
+              correctionOfId: null,
+              deviceId: deviceId,
+              createdAt: now,
+              updatedAt: now,
+            );
+            await txn.insert('daily_order_entries', entry.toMap());
+            await txn.insert('sync_outbox', {
+              'table_name': 'daily_order_entries',
+              'record_id': entry.id,
+              'operation': 'INSERT',
+              'payload_json': jsonEncode(entry.toMap()),
+              'created_at': now,
+            });
           }
         } else {
           if (existingOrigRows.isNotEmpty) {

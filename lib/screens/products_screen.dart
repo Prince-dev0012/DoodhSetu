@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -13,7 +15,9 @@ class ProductsScreen extends StatefulWidget {
 }
 
 class _ProductsScreenState extends State<ProductsScreen> {
+  static const _uuid = Uuid();
   List<Product> _products = [];
+  Map<String, double> _prices = {};
   bool _loading = true;
   bool _changed = false;
 
@@ -25,9 +29,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   Future<void> _load() async {
     final list = await LocalDb.instance.getAllProducts();
+    final prices = await LocalPrefs.getProductPrices();
     if (!mounted) return;
     setState(() {
       _products = list;
+      _prices = prices;
       _loading = false;
     });
   }
@@ -36,6 +42,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final isEdit = product != null;
     final nameCtrl = TextEditingController(text: product?.name ?? '');
     final brandCtrl = TextEditingController(text: product?.brand ?? '');
+    final existingPrice = product != null ? _prices[product.id] : null;
+    final priceCtrl = TextEditingController(
+      text: existingPrice == null || existingPrice <= 0
+          ? ''
+          : formatTotalQty(existingPrice),
+    );
     String unitType = 'piece';
     bool active = product?.active ?? true;
 
@@ -90,6 +102,22 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     style: const TextStyle(fontSize: 19, color: LedgerColors.ink),
                     decoration: InputDecoration(
                       labelText: AppStrings.brand,
+                      filled: true,
+                      fillColor: LedgerColors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    style: const TextStyle(fontSize: 19, color: LedgerColors.ink),
+                    decoration: InputDecoration(
+                      labelText: AppStrings.pricePerPiece,
                       filled: true,
                       fillColor: LedgerColors.white,
                       border: OutlineInputBorder(
@@ -153,14 +181,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () async {
                         if (nameCtrl.text.trim().isEmpty) return;
+                        final targetId = product?.id ?? _uuid.v4();
                         await LocalDb.instance.saveProduct(
-                          id: product?.id,
+                          id: targetId,
                           name: nameCtrl.text,
                           brand: brandCtrl.text,
                           unitType: unitType,
                           active: active,
                           sortOrder: product?.sortOrder,
                         );
+                        final price =
+                            double.tryParse(priceCtrl.text.trim()) ?? 0;
+                        await LocalPrefs.setProductPrice(targetId, price);
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop(true);
                       },
@@ -178,6 +210,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     nameCtrl.dispose();
     brandCtrl.dispose();
+    priceCtrl.dispose();
 
     if (saved == true) {
       _changed = true;

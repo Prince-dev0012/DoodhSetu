@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/date_utils.dart';
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -59,6 +60,124 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     await _load();
   }
 
+  Future<void> _showAllPendingDialog(Customer customer) async {
+    final all = await LocalDb.instance.getPaymentsForCustomer(customer.id);
+    final pendingList = all.where(_isPending).toList();
+    final totalPending = pendingList.fold<double>(0, (s, p) => s + p.amount);
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LedgerColors.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${AppStrings.allPending} — ${AppStrings.displayName(customer.name)}',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: LedgerColors.terracottaDark,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    formatTotalQty(totalPending),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: LedgerColors.terracottaDark,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.55,
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: pendingList.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: LedgerColors.gridLine),
+                  itemBuilder: (ctx, i) {
+                    final p = pendingList[i];
+                    final details = _cleanNote(p.note);
+                    return Container(
+                      color: i.isEven
+                          ? LedgerColors.paper
+                          : LedgerColors.paperAlt,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  IstDate.formatDisplay(p.date),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: LedgerColors.ink,
+                                  ),
+                                ),
+                                if (details.isNotEmpty)
+                                  Text(
+                                    details,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      color: LedgerColors.terracottaDark,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            formatTotalQty(p.amount),
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: LedgerColors.terracottaDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text(AppStrings.close),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -88,7 +207,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       return InkWell(
                         onTap: () => _openCustomerPayments(c),
                         child: Container(
-                          constraints: const BoxConstraints(minHeight: 74),
+                          constraints: const BoxConstraints(minHeight: 78),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 12,
@@ -113,18 +232,22 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                     Text(
                                       last == null
                                           ? AppStrings.customerTypeLabel(c.type)
-                                          : '${AppStrings.lastPayment}: ${IstDate.formatDisplay(last.date)} — ${formatTotalQty(last.amount)}${_isPending(last) ? ' (${AppStrings.pendingPayment})' : ''}',
-                                      style: TextStyle(
+                                          : '${AppStrings.lastPayment}: ${IstDate.formatDisplay(last.date)} — ${formatTotalQty(last.amount)}',
+                                      style: const TextStyle(
                                         fontSize: 14,
-                                        color: last != null && _isPending(last)
-                                            ? LedgerColors.terracottaDark
-                                            : LedgerColors.inkMuted,
-                                        fontWeight:
-                                            last != null && _isPending(last)
-                                                ? FontWeight.w700
-                                                : FontWeight.w400,
+                                        color: LedgerColors.inkMuted,
                                       ),
                                     ),
+                                    if (stats.pending > 0) ...[
+                                      const SizedBox(height: 6),
+                                      GestureDetector(
+                                        onTap: () => _showAllPendingDialog(c),
+                                        child: _GlowingPendingBadge(
+                                          text:
+                                              '${AppStrings.pendingPayment}: ${formatTotalQty(stats.pending)}',
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -146,15 +269,6 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                                       color: LedgerColors.deliveredGreen,
                                     ),
                                   ),
-                                  if (stats.pending > 0)
-                                    Text(
-                                      '${AppStrings.pendingPayment}: ${formatTotalQty(stats.pending)}',
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        color: LedgerColors.terracottaDark,
-                                      ),
-                                    ),
                                 ],
                               ),
                               const SizedBox(width: 4),
@@ -174,6 +288,90 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   }
 }
 
+/// Smoothly glowing pulsing badge for customers who have pending entries.
+class _GlowingPendingBadge extends StatefulWidget {
+  final String text;
+
+  const _GlowingPendingBadge({required this.text});
+
+  @override
+  State<_GlowingPendingBadge> createState() => _GlowingPendingBadgeState();
+}
+
+class _GlowingPendingBadgeState extends State<_GlowingPendingBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, child) {
+        final glow = 0.25 + (_ctrl.value * 0.55);
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: LedgerColors.terracotta,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: LedgerColors.terracotta.withValues(alpha: glow),
+                blurRadius: 4 + (_ctrl.value * 10),
+                spreadRadius: _ctrl.value * 2,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.priority_high, size: 15, color: LedgerColors.white),
+              const SizedBox(width: 2),
+              Text(
+                widget.text,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: LedgerColors.white,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LineItem {
+  final Product product;
+  final double qty;
+  final double unitPrice;
+
+  const _LineItem({
+    required this.product,
+    required this.qty,
+    required this.unitPrice,
+  });
+
+  double get subtotal => qty * unitPrice;
+
+  String label() {
+    final name = product.brand.isEmpty
+        ? AppStrings.displayName(product.name)
+        : '${AppStrings.displayName(product.name)} (${product.brand})';
+    return '$name × ${formatTotalQty(qty)}';
+  }
+}
+
 class CustomerPaymentsScreen extends StatefulWidget {
   final Customer customer;
 
@@ -186,10 +384,12 @@ class CustomerPaymentsScreen extends StatefulWidget {
 class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
   final _amountCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
-  // 'lump_sum' | 'per_delivery' | 'pending'
-  String _paymentMode = 'lump_sum';
-  String? _selectedProductId;
+
+  String _selectedDate = IstDate.today();
+  String _defaultPayType = 'lump_sum';
   List<Product> _products = [];
+  Map<String, double> _productPrices = {};
+  final List<_LineItem> _items = [];
   List<Payment> _payments = [];
   bool _loading = true;
   bool _saving = false;
@@ -210,61 +410,231 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
   Future<void> _load() async {
     final list = await LocalDb.instance.getPaymentsForCustomer(widget.customer.id);
     final products = await LocalDb.instance.getActiveProducts();
+    final prices = await LocalPrefs.getProductPrices();
+    final payTypes = await LocalPrefs.getCustomerPayTypes();
     if (!mounted) return;
     setState(() {
       _payments = list;
       _products = products;
+      _productPrices = prices;
+      _defaultPayType = payTypes[widget.customer.id] ?? 'lump_sum';
       _loading = false;
     });
   }
 
-  Future<void> _savePayment() async {
+  void _recalcAmountFromItems() {
+    if (_items.isEmpty) return;
+    final sum = _items.fold<double>(0, (s, item) => s + item.subtotal);
+    _amountCtrl.text = sum <= 0 ? '' : formatTotalQty(sum);
+  }
+
+  Future<void> _pickDate() async {
+    final now = IstDate.nowIst();
+    final parts = _selectedDate.split('-').map(int.parse).toList();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(parts[0], parts[1], parts[2]),
+      firstDate: DateTime(2024),
+      lastDate: DateTime(now.year + 1),
+    );
+    if (picked == null) return;
+    setState(() {
+      _selectedDate =
+          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    });
+  }
+
+  Future<void> _addProductDialog() async {
+    if (_products.isEmpty) return;
+    Product? pickedProduct;
+
+    pickedProduct = await showModalBottomSheet<Product>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LedgerColors.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                AppStrings.products,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: LedgerColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.55,
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _products.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: LedgerColors.gridLine),
+                  itemBuilder: (ctx, i) {
+                    final p = _products[i];
+                    final price = _productPrices[p.id] ?? 0;
+                    return ListTile(
+                      title: Text(
+                        p.brand.isEmpty
+                            ? AppStrings.displayName(p.name)
+                            : '${AppStrings.displayName(p.name)} (${p.brand})',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: LedgerColors.ink,
+                        ),
+                      ),
+                      subtitle: price > 0
+                          ? Text(
+                              '${formatTotalQty(price)} / ${AppStrings.unitLabel('piece')}',
+                              style: const TextStyle(
+                                color: LedgerColors.inkMuted,
+                              ),
+                            )
+                          : null,
+                      onTap: () => Navigator.of(ctx).pop(p),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (pickedProduct == null || !mounted) return;
+
+    final qtyCtrl = TextEditingController(text: '1');
+    final defaultPrice = _productPrices[pickedProduct.id] ?? 0;
+    final priceCtrl = TextEditingController(
+      text: defaultPrice > 0 ? formatTotalQty(defaultPrice) : '',
+    );
+
+    final added = await showDialog<_LineItem>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: LedgerColors.paper,
+        title: Text(
+          pickedProduct!.brand.isEmpty
+              ? AppStrings.displayName(pickedProduct.name)
+              : '${AppStrings.displayName(pickedProduct.name)} (${pickedProduct.brand})',
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: LedgerColors.ink,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: qtyCtrl,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              decoration: InputDecoration(
+                labelText: AppStrings.qty,
+                filled: true,
+                fillColor: LedgerColors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: priceCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              decoration: InputDecoration(
+                labelText: AppStrings.pricePerPiece,
+                filled: true,
+                fillColor: LedgerColors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(AppStrings.close),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final q = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+              final pr = double.tryParse(priceCtrl.text.trim()) ?? 0;
+              if (q <= 0) return;
+              Navigator.of(ctx).pop(
+                _LineItem(product: pickedProduct!, qty: q, unitPrice: pr),
+              );
+            },
+            child: Text(AppStrings.save),
+          ),
+        ],
+      ),
+    );
+
+    qtyCtrl.dispose();
+    priceCtrl.dispose();
+
+    if (added == null || !mounted) return;
+    setState(() {
+      _items.add(added);
+      _recalcAmountFromItems();
+    });
+  }
+
+  Future<void> _save({required bool asPending}) async {
     final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (amount <= 0) return;
 
     setState(() => _saving = true);
     final rawNote = _noteCtrl.text.trim();
-    final isPending = _paymentMode == 'pending';
-    String? prodTag;
-    if (_selectedProductId != null) {
-      final matches = _products.where((p) => p.id == _selectedProductId);
-      if (matches.isNotEmpty) {
-        final p = matches.first;
-        prodTag = p.brand.isEmpty
-            ? AppStrings.displayName(p.name)
-            : '${AppStrings.displayName(p.name)} (${p.brand})';
-      }
-    }
+    final itemsText = _items.map((e) => e.label()).join(', ');
     final parts = <String>[
-      if (prodTag != null) prodTag,
+      if (itemsText.isNotEmpty) itemsText,
       if (rawNote.isNotEmpty) rawNote,
     ];
     final combined = parts.join(' • ');
-    final note = isPending
+    final note = asPending
         ? (combined.isEmpty ? _pendingTag : '$_pendingTag $combined')
         : combined;
-    final dbType =
-        _paymentMode == 'per_delivery' ? 'per_delivery' : 'lump_sum';
 
     await LocalDb.instance.addPayment(
       customerId: widget.customer.id,
-      date: IstDate.today(),
+      date: _selectedDate,
       amount: amount,
-      paymentType: dbType,
+      paymentType: _defaultPayType,
       note: note,
     );
     _amountCtrl.clear();
     _noteCtrl.clear();
     setState(() {
+      _items.clear();
       _saving = false;
-      _selectedProductId = null;
     });
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(AppStrings.saved, style: const TextStyle(fontSize: 18)),
-        backgroundColor: LedgerColors.deliveredGreen,
+        backgroundColor: asPending
+            ? LedgerColors.terracottaDark
+            : LedgerColors.deliveredGreen,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -288,7 +658,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
             Container(
               width: double.infinity,
               color: LedgerColors.paperTotal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
                   Expanded(
@@ -298,7 +668,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                         Text(
                           AppStrings.runningTotal,
                           style: const TextStyle(
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: LedgerColors.ink,
                           ),
@@ -306,7 +676,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                         Text(
                           formatTotalQty(totalReceived),
                           style: const TextStyle(
-                            fontSize: 24,
+                            fontSize: 23,
                             fontWeight: FontWeight.w900,
                             color: LedgerColors.deliveredGreen,
                           ),
@@ -321,7 +691,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                         Text(
                           AppStrings.pendingPayment,
                           style: const TextStyle(
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: LedgerColors.terracottaDark,
                           ),
@@ -329,7 +699,7 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                         Text(
                           formatTotalQty(totalPending),
                           style: const TextStyle(
-                            fontSize: 24,
+                            fontSize: 23,
                             fontWeight: FontWeight.w900,
                             color: LedgerColors.terracottaDark,
                           ),
@@ -345,191 +715,189 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
               color: LedgerColors.gridLineStrong,
             ),
 
-            // One-tap add payment form
-            Container(
-              color: LedgerColors.paperHeader,
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: _amountCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: LedgerColors.ink,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: AppStrings.amount,
-                      filled: true,
-                      fillColor: LedgerColors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ChoiceChip(
-                        label: Text(
-                          AppStrings.lumpSum,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: _paymentMode == 'lump_sum'
-                                ? LedgerColors.white
-                                : LedgerColors.ink,
-                          ),
-                        ),
-                        selected: _paymentMode == 'lump_sum',
-                        selectedColor: LedgerColors.terracotta,
-                        backgroundColor: LedgerColors.paper,
-                        onSelected: (_) =>
-                            setState(() => _paymentMode = 'lump_sum'),
-                      ),
-                      ChoiceChip(
-                        label: Text(
-                          AppStrings.perDelivery,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: _paymentMode == 'per_delivery'
-                                ? LedgerColors.white
-                                : LedgerColors.ink,
-                          ),
-                        ),
-                        selected: _paymentMode == 'per_delivery',
-                        selectedColor: LedgerColors.terracotta,
-                        backgroundColor: LedgerColors.paper,
-                        onSelected: (_) =>
-                            setState(() => _paymentMode = 'per_delivery'),
-                      ),
-                      ChoiceChip(
-                        label: Text(
-                          AppStrings.pendingPayment,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: _paymentMode == 'pending'
-                                ? LedgerColors.white
-                                : LedgerColors.ink,
-                          ),
-                        ),
-                        selected: _paymentMode == 'pending',
-                        selectedColor: LedgerColors.terracottaDark,
-                        backgroundColor: LedgerColors.paper,
-                        onSelected: (_) =>
-                            setState(() => _paymentMode = 'pending'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String?>(
-                    initialValue: _selectedProductId,
-                    isExpanded: true,
-                    style: const TextStyle(
-                      fontFamily: 'NotoSansGujarati',
-                      fontSize: 17,
-                      color: LedgerColors.ink,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: AppStrings.productOptional,
-                      filled: true,
-                      fillColor: LedgerColors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    items: [
-                      DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(AppStrings.generalNone),
-                      ),
-                      ..._products.map(
-                        (p) => DropdownMenuItem<String?>(
-                          value: p.id,
-                          child: Text(
-                            p.brand.isEmpty
-                                ? AppStrings.displayName(p.name)
-                                : '${AppStrings.displayName(p.name)} (${p.brand})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: (v) =>
-                        setState(() => _selectedProductId = v),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _noteCtrl,
-                    style: const TextStyle(fontSize: 18, color: LedgerColors.ink),
-                    decoration: InputDecoration(
-                      labelText: AppStrings.noteOptional,
-                      filled: true,
-                      fillColor: LedgerColors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 56,
-                    child: ElevatedButton.icon(
-                      onPressed: _saving ? null : _savePayment,
-                      icon: const Icon(Icons.check, size: 24),
-                      label: Text(AppStrings.save),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(
-              height: 1,
-              thickness: 1.5,
-              color: LedgerColors.gridLineStrong,
-            ),
-
-            // History list
+            // Scrollable form + history
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : _payments.isEmpty
-                      ? Center(
-                          child: Text(
-                            AppStrings.noPayments,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              color: LedgerColors.inkMuted,
+                  : ListView(
+                      children: [
+                        Container(
+                          color: LedgerColors.paperHeader,
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _pickDate,
+                                      icon: const Icon(Icons.calendar_today, size: 20),
+                                      label: Text(
+                                        IstDate.formatDisplay(_selectedDate),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: _addProductDialog,
+                                      icon: const Icon(Icons.add_box, size: 20),
+                                      label: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(AppStrings.addProductBtn),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_items.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: List.generate(_items.length, (i) {
+                                    final item = _items[i];
+                                    return Chip(
+                                      backgroundColor: LedgerColors.white,
+                                      label: Text(
+                                        '${item.label()}${item.subtotal > 0 ? ' = ${formatTotalQty(item.subtotal)}' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: LedgerColors.ink,
+                                        ),
+                                      ),
+                                      onDeleted: () {
+                                        setState(() {
+                                          _items.removeAt(i);
+                                          _recalcAmountFromItems();
+                                        });
+                                      },
+                                    );
+                                  }),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _amountCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: LedgerColors.ink,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: AppStrings.amount,
+                                  filled: true,
+                                  fillColor: LedgerColors.white,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _noteCtrl,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  color: LedgerColors.ink,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: AppStrings.noteOptional,
+                                  filled: true,
+                                  fillColor: LedgerColors.white,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 56,
+                                      child: OutlinedButton(
+                                        onPressed: _saving
+                                            ? null
+                                            : () => _save(asPending: true),
+                                        style: OutlinedButton.styleFrom(
+                                          side: const BorderSide(
+                                            color: LedgerColors.terracottaDark,
+                                            width: 2,
+                                          ),
+                                          foregroundColor:
+                                              LedgerColors.terracottaDark,
+                                        ),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(AppStrings.addToPending),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 56,
+                                      child: ElevatedButton.icon(
+                                        onPressed: _saving
+                                            ? null
+                                            : () => _save(asPending: false),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              LedgerColors.deliveredGreen,
+                                        ),
+                                        icon: const Icon(Icons.check, size: 22),
+                                        label: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(AppStrings.savePaid),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(
+                          height: 1,
+                          thickness: 2,
+                          color: LedgerColors.gridLineStrong,
+                        ),
+                        if (_payments.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Center(
+                              child: Text(
+                                AppStrings.noPayments,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  color: LedgerColors.inkMuted,
+                                ),
+                              ),
                             ),
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: _payments.length,
-                          separatorBuilder: (_, _) => const Divider(
-                            height: 1,
-                            color: LedgerColors.gridLine,
-                          ),
-                          itemBuilder: (context, index) {
+                          )
+                        else
+                          ...List.generate(_payments.length, (index) {
                             final p = _payments[index];
                             final pending = _isPending(p);
-                            final typeLabel = pending
-                                ? AppStrings.pendingPayment
-                                : (p.paymentType == 'per_delivery'
-                                    ? AppStrings.perDelivery
-                                    : AppStrings.lumpSum);
                             final noteText = _cleanNote(p.note);
                             return Container(
-                              color: index.isEven
-                                  ? LedgerColors.paper
-                                  : LedgerColors.paperAlt,
+                              decoration: BoxDecoration(
+                                color: index.isEven
+                                    ? LedgerColors.paper
+                                    : LedgerColors.paperAlt,
+                                border: const Border(
+                                  bottom: BorderSide(
+                                    color: LedgerColors.gridLine,
+                                  ),
+                                ),
+                              ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 12,
@@ -551,9 +919,10 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                                         ),
                                         Text(
                                           [
-                                            typeLabel,
+                                            if (pending)
+                                              AppStrings.pendingPayment,
                                             if (noteText.isNotEmpty) noteText,
-                                          ].join('  •  '),
+                                          ].join(' • '),
                                           style: TextStyle(
                                             fontSize: 15,
                                             color: pending
@@ -580,8 +949,9 @@ class _CustomerPaymentsScreenState extends State<CustomerPaymentsScreen> {
                                 ],
                               ),
                             );
-                          },
-                        ),
+                          }),
+                      ],
+                    ),
             ),
           ],
         ),

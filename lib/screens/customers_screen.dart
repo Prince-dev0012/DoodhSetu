@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
+import '../core/local_prefs.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/local_db.dart';
@@ -13,7 +15,9 @@ class CustomersScreen extends StatefulWidget {
 }
 
 class _CustomersScreenState extends State<CustomersScreen> {
+  static const _uuid = Uuid();
   List<Customer> _customers = [];
+  Map<String, String> _payTypes = {};
   bool _loading = true;
   bool _changed = false;
 
@@ -25,9 +29,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Future<void> _load() async {
     final list = await LocalDb.instance.getAllCustomers();
+    final payTypes = await LocalPrefs.getCustomerPayTypes();
     if (!mounted) return;
     setState(() {
       _customers = list;
+      _payTypes = payTypes;
       _loading = false;
     });
   }
@@ -37,6 +43,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final nameCtrl = TextEditingController(text: customer?.name ?? '');
     final phoneCtrl = TextEditingController(text: customer?.phone ?? '');
     String type = customer?.type ?? 'shop';
+    String payType = (customer != null ? _payTypes[customer.id] : null) ?? 'lump_sum';
     bool active = customer?.active ?? true;
 
     const types = ['hotel', 'dairy', 'shop', 'other'];
@@ -117,6 +124,56 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 12),
+                  Text(
+                    AppStrings.paymentType,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: LedgerColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          AppStrings.lumpSum,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: payType == 'lump_sum'
+                                ? LedgerColors.white
+                                : LedgerColors.ink,
+                          ),
+                        ),
+                        selected: payType == 'lump_sum',
+                        selectedColor: LedgerColors.terracotta,
+                        backgroundColor: LedgerColors.paperHeader,
+                        onSelected: (_) =>
+                            setSheetState(() => payType = 'lump_sum'),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          AppStrings.perDelivery,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: payType == 'per_delivery'
+                                ? LedgerColors.white
+                                : LedgerColors.ink,
+                          ),
+                        ),
+                        selected: payType == 'per_delivery',
+                        selectedColor: LedgerColors.terracotta,
+                        backgroundColor: LedgerColors.paperHeader,
+                        onSelected: (_) =>
+                            setSheetState(() => payType = 'per_delivery'),
+                      ),
+                    ],
+                  ),
                   if (isEdit) ...[
                     const SizedBox(height: 12),
                     TextField(
@@ -154,13 +211,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () async {
                         if (nameCtrl.text.trim().isEmpty) return;
+                        final targetId = customer?.id ?? _uuid.v4();
                         await LocalDb.instance.saveCustomer(
-                          id: customer?.id,
+                          id: targetId,
                           name: nameCtrl.text,
                           phone: isEdit ? phoneCtrl.text : null,
                           type: type,
                           active: active,
                         );
+                        await LocalPrefs.setCustomerPayType(targetId, payType);
                         if (!ctx.mounted) return;
                         Navigator.of(ctx).pop(true);
                       },

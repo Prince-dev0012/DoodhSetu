@@ -114,6 +114,12 @@ class AppStrings {
   static String get pendingPayment => _t('Pending', 'બાકી');
   static String get lastPayment => _t('Last', 'છેલ્લું');
   static String get productOptional => _t('Product (Optional)', 'વસ્તુ (મરજિયાત)');
+  static String get pricePerPiece => _t('Price per Piece', 'નંગ દીઠ ભાવ');
+  static String get paymentType => _t('Payment Type', 'ચુકવણી પ્રકાર');
+  static String get savePaid => _t('Save Paid', 'જમા સાચવો');
+  static String get addToPending => _t('Add to Pending', 'બાકીમાં ઉમેરો');
+  static String get allPending => _t('All Pending', 'બધું બાકી');
+  static String get addProductBtn => _t('+ Add Product', '+ વસ્તુ ઉમેરો');
   static String get noteOptional => _t('Note (Optional)', 'નોંધ (મરજિયાત)');
   static String get noPayments =>
       _t('No payments yet', 'હજુ કોઈ ચુકવણી નથી');
