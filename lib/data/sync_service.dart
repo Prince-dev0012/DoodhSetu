@@ -41,6 +41,7 @@ class SyncService {
     'daily_order_entries',
     'payments',
     'returns_breakage',
+    'app_kv',
   ];
 
   bool _syncing = false;
@@ -102,7 +103,9 @@ class SyncService {
 
         // Convert SQLite integer booleans (0/1) to JSON booleans for Postgres.
         final pgPayload = _sqliteToPostgresPayload(table, payload);
-        final uri = Uri.parse('$_supabaseUrl/rest/v1/$table?on_conflict=id');
+        final conflictCol = table == 'app_kv' ? 'key' : 'id';
+        final uri =
+            Uri.parse('$_supabaseUrl/rest/v1/$table?on_conflict=$conflictCol');
 
         http.Response res;
         if (op == 'INSERT' || op == 'UPDATE') {

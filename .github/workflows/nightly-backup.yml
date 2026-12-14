@@ -28,13 +28,18 @@ jobs:
           # 1) Full compressed Postgres dump (disaster recovery)
           pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges | gzip > "$SQL_FILE"
 
-          # 2) App-importable JSON snapshot (for Settings -> Import Backup)
+          # 2) App-importable full JSON snapshot (all tables + dealers/prices/Extra/Order/Jama/Baki)
           psql "$SUPABASE_DB_URL" -t -A -c "
             SELECT json_build_object(
               'app', 'DoodhSetu',
-              'format_version', 1,
+              'format_version', 2,
               'exported_at', now(),
-              'daily_order_entries', COALESCE((SELECT json_agg(t) FROM public.daily_order_entries t), '[]'::json)
+              'products', COALESCE((SELECT json_agg(t) FROM public.products t), '[]'::json),
+              'customers', COALESCE((SELECT json_agg(t) FROM public.customers t), '[]'::json),
+              'daily_order_entries', COALESCE((SELECT json_agg(t) FROM public.daily_order_entries t), '[]'::json),
+              'payments', COALESCE((SELECT json_agg(t) FROM public.payments t), '[]'::json),
+              'returns_breakage', COALESCE((SELECT json_agg(t) FROM public.returns_breakage t), '[]'::json),
+              'app_kv', COALESCE((SELECT json_agg(t) FROM public.app_kv t), '[]'::json)
             );
           " > "$JSON_FILE"
 

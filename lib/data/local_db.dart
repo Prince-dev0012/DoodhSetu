@@ -275,17 +275,49 @@ class LocalDb {
     return rows.first['value'] as String;
   }
 
+  static const Set<String> _localOnlyMetaKeys = {'device_id', 'last_sync_at'};
+
   Future<void> setMeta(String key, String value) async {
+    final now = IstDate.nowIsoUtc();
+    final shouldSync = !_localOnlyMetaKeys.contains(key);
     if (kIsWeb) {
       _webMeta[key] = value;
+      if (shouldSync) {
+        _queueWebOutbox(
+          'app_kv',
+          key,
+          'INSERT',
+          {'key': key, 'value': value, 'updated_at': now},
+          now,
+        );
+        unawaited(SyncService.instance.syncNow());
+      }
       return;
     }
     final db = await database;
-    await db.insert(
-      'sync_meta',
-      {'key': key, 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.transaction((txn) async {
+      await txn.insert(
+        'sync_meta',
+        {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (shouldSync) {
+        await txn.insert('sync_outbox', {
+          'table_name': 'app_kv',
+          'record_id': key,
+          'operation': 'INSERT',
+          'payload_json': jsonEncode({
+            'key': key,
+            'value': value,
+            'updated_at': now,
+          }),
+          'created_at': now,
+        });
+      }
+    });
+    if (shouldSync) {
+      unawaited(SyncService.instance.syncNow());
+    }
   }
 
   void _queueWebOutbox(String table, String recordId, String op, Map<String, Object?> payload, String now) {
@@ -418,6 +450,12 @@ class LocalDb {
           } else if (ret.correctionOfId == null) {
             _webReturns[idx] = ret;
           }
+        } else if (table == 'app_kv') {
+          final k = row['key'] as String?;
+          final v = row['value'] as String?;
+          if (k != null && v != null && !_localOnlyMetaKeys.contains(k)) {
+            _webMeta[k] = v;
+          }
         }
       }
       return;
@@ -426,6 +464,18 @@ class LocalDb {
     await db.transaction((txn) async {
       for (final raw in rows) {
         final row = Map<String, Object?>.from(raw);
+        if (table == 'app_kv') {
+          final k = row['key'] as String?;
+          final v = row['value'] as String?;
+          if (k != null && v != null && !_localOnlyMetaKeys.contains(k)) {
+            await txn.insert(
+              'sync_meta',
+              {'key': k, 'value': v},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          continue;
+        }
         if (table == 'products' || table == 'customers') {
           if (row['active'] is bool) row['active'] = (row['active'] as bool) ? 1 : 0;
         }
@@ -495,6 +545,44 @@ class LocalDb {
       latest['${e.date}|${e.customerId}|${e.productId}'] = e;
     }
     return latest.values.toList();
+  }
+
+  /// Imports a full backup snapshot (format v2 with all tables, or v1 with
+  /// `daily_order_entries` only).
+  /// Restores products, customers, payments, returns, and `app_kv` settings,
+  /// and imports order rows while skipping duplicate original entries.
+  Future<({int inserted, int skipped})> importFullBackup(
+    Map<String, dynamic> decoded,
+  ) async {
+    final products = (decoded['products'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final customers = (decoded['customers'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final payments = (decoded['payments'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final returns = (decoded['returns_breakage'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final appKv = (decoded['app_kv'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+    final orders = (decoded['daily_order_entries'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+
+    if (products.isNotEmpty) await mergePulledRows('products', products);
+    if (customers.isNotEmpty) await mergePulledRows('customers', customers);
+    if (payments.isNotEmpty) await mergePulledRows('payments', payments);
+    if (returns.isNotEmpty) await mergePulledRows('returns_breakage', returns);
+    if (appKv.isNotEmpty) await mergePulledRows('app_kv', appKv);
+
+    final orderOutcome = await importOrderRows(orders);
+    return (
+      inserted: orderOutcome.inserted +
+          products.length +
+          customers.length +
+          payments.length +
+          returns.length +
+          appKv.length,
+      skipped: orderOutcome.skipped,
+    );
   }
 
   /// Imports rows from a Share Table JSON snapshot.

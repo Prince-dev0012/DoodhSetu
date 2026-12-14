@@ -168,6 +168,15 @@ create index if not exists idx_returns_date
 create index if not exists idx_returns_updated_at
   on public.returns_breakage (updated_at);
 
+create table if not exists public.app_kv (
+  key         text primary key,
+  value       text not null,
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists idx_app_kv_updated_at
+  on public.app_kv (updated_at);
+
 -- -----------------------------------------------------------------------------
 -- 3. updated_at triggers (used by pull-sync)
 -- -----------------------------------------------------------------------------
@@ -194,6 +203,11 @@ create trigger trg_payments_updated_at
 drop trigger if exists trg_returns_updated_at on public.returns_breakage;
 create trigger trg_returns_updated_at
   before update on public.returns_breakage
+  for each row execute function public.set_updated_at();
+
+drop trigger if exists trg_app_kv_updated_at on public.app_kv;
+create trigger trg_app_kv_updated_at
+  before update on public.app_kv
   for each row execute function public.set_updated_at();
 
 -- -----------------------------------------------------------------------------
@@ -325,6 +339,7 @@ alter table public.customers           enable row level security;
 alter table public.daily_order_entries enable row level security;
 alter table public.payments            enable row level security;
 alter table public.returns_breakage    enable row level security;
+alter table public.app_kv              enable row level security;
 
 -- Force RLS even if queried by table owner in non-superuser contexts.
 alter table public.products            force row level security;
@@ -332,6 +347,7 @@ alter table public.customers           force row level security;
 alter table public.daily_order_entries force row level security;
 alter table public.payments            force row level security;
 alter table public.returns_breakage    force row level security;
+alter table public.app_kv              force row level security;
 
 drop policy if exists products_secret_all on public.products;
 create policy products_secret_all on public.products
@@ -359,6 +375,12 @@ create policy payments_secret_all on public.payments
 
 drop policy if exists returns_breakage_secret_all on public.returns_breakage;
 create policy returns_breakage_secret_all on public.returns_breakage
+  for all
+  using (public.is_authorized_request())
+  with check (public.is_authorized_request());
+
+drop policy if exists app_kv_secret_all on public.app_kv;
+create policy app_kv_secret_all on public.app_kv
   for all
   using (public.is_authorized_request())
   with check (public.is_authorized_request());

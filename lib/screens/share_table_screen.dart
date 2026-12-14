@@ -215,10 +215,7 @@ class _ShareTableScreenState extends State<ShareTableScreen> {
       }
 
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final list = (decoded['daily_order_entries'] as List<dynamic>? ?? [])
-          .cast<Map<String, dynamic>>();
-
-      final outcome = await LocalDb.instance.importOrderRows(list);
+      final outcome = await LocalDb.instance.importFullBackup(decoded);
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

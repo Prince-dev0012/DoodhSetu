@@ -79,9 +79,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final list = (decoded['daily_order_entries'] as List<dynamic>? ?? [])
-          .cast<Map<String, dynamic>>();
-      final outcome = await LocalDb.instance.importOrderRows(list);
+      final outcome = await LocalDb.instance.importFullBackup(decoded);
       await _loadStatus();
       if (!mounted) return;
       setState(() {
