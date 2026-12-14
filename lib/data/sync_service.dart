@@ -45,6 +45,7 @@ class SyncService {
   ];
 
   bool _syncing = false;
+  bool _rerunRequested = false;
 
   bool get isConfigured =>
       _supabaseUrl.isNotEmpty &&
@@ -66,6 +67,7 @@ class SyncService {
       return const SyncResult(configured: false);
     }
     if (_syncing) {
+      _rerunRequested = true;
       return const SyncResult(configured: true);
     }
     _syncing = true;
@@ -73,70 +75,84 @@ class SyncService {
     int pulled = 0;
 
     try {
-      // 1) Push outbox in dependency order so parent rows (products, customers)
-      // always arrive in Supabase before child rows (orders, payments, returns).
-      final pending = List<Map<String, Object?>>.from(
-        await LocalDb.instance.getPendingOutbox(),
-      );
-      int tablePriority(String t) {
-        switch (t) {
-          case 'products':
-            return 0;
-          case 'customers':
-            return 1;
-          default:
-            return 2;
-        }
-      }
-      pending.sort((a, b) {
-        final pa = tablePriority(a['table_name'] as String);
-        final pb = tablePriority(b['table_name'] as String);
-        if (pa != pb) return pa.compareTo(pb);
-        return (a['seq'] as int).compareTo(b['seq'] as int);
-      });
-      for (final item in pending) {
-        final seq = item['seq'] as int;
-        final table = item['table_name'] as String;
-        final op = item['operation'] as String;
-        final payload =
-            jsonDecode(item['payload_json'] as String) as Map<String, dynamic>;
+      // 1) Push ALL pending outbox items in dependency order (loops until empty,
+      // and re-runs if another Save queued items while syncing).
+      while (true) {
+        _rerunRequested = false;
+        final pending = List<Map<String, Object?>>.from(
+          await LocalDb.instance.getPendingOutbox(limit: 200),
+        );
+        if (pending.isEmpty && !_rerunRequested) break;
+        if (pending.isEmpty) continue;
 
-        // Convert SQLite integer booleans (0/1) to JSON booleans for Postgres.
-        final pgPayload = _sqliteToPostgresPayload(table, payload);
-        final conflictCol = table == 'app_kv' ? 'key' : 'id';
-        final uri =
-            Uri.parse('$_supabaseUrl/rest/v1/$table?on_conflict=$conflictCol');
-
-        http.Response res;
-        if (op == 'INSERT' || op == 'UPDATE') {
-          res = await http
-              .post(uri, headers: _headers, body: jsonEncode(pgPayload))
-              .timeout(const Duration(seconds: 15));
-        } else {
-          final id = item['record_id'] as String;
-          res = await http
-              .delete(
-                Uri.parse('$_supabaseUrl/rest/v1/$table?id=eq.$id'),
-                headers: _headers,
-              )
-              .timeout(const Duration(seconds: 15));
+        int tablePriority(String t) {
+          switch (t) {
+            case 'products':
+              return 0;
+            case 'customers':
+              return 1;
+            default:
+              return 2;
+          }
         }
 
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          await LocalDb.instance.markOutboxSynced(seq, IstDate.nowIsoUtc());
-          pushed++;
-        } else {
-          await LocalDb.instance.markOutboxError(
-            seq,
-            'HTTP ${res.statusCode}: ${res.body}',
-          );
-          // Stop pushing further rows out-of-order if a parent row failed.
-          return SyncResult(
-            configured: true,
-            pushed: pushed,
-            pulled: pulled,
-            error: '$table HTTP ${res.statusCode}: ${res.body}',
-          );
+        pending.sort((a, b) {
+          final pa = tablePriority(a['table_name'] as String);
+          final pb = tablePriority(b['table_name'] as String);
+          if (pa != pb) return pa.compareTo(pb);
+          return (a['seq'] as int).compareTo(b['seq'] as int);
+        });
+
+        for (final item in pending) {
+          final seq = item['seq'] as int;
+          final table = item['table_name'] as String;
+          final op = item['operation'] as String;
+          final payload =
+              jsonDecode(item['payload_json'] as String) as Map<String, dynamic>;
+
+          // Convert SQLite integer booleans (0/1) to JSON booleans for Postgres.
+          final pgPayload = _sqliteToPostgresPayload(table, payload);
+          final conflictCol = table == 'app_kv' ? 'key' : 'id';
+          final uri =
+              Uri.parse('$_supabaseUrl/rest/v1/$table?on_conflict=$conflictCol');
+
+          http.Response res;
+          if (op == 'INSERT' || op == 'UPDATE') {
+            res = await http
+                .post(uri, headers: _headers, body: jsonEncode(pgPayload))
+                .timeout(const Duration(seconds: 15));
+          } else {
+            final id = item['record_id'] as String;
+            res = await http
+                .delete(
+                  Uri.parse('$_supabaseUrl/rest/v1/$table?id=eq.$id'),
+                  headers: _headers,
+                )
+                .timeout(const Duration(seconds: 15));
+          }
+
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            await LocalDb.instance.markOutboxSynced(seq, IstDate.nowIsoUtc());
+            pushed++;
+          } else {
+            await LocalDb.instance.markOutboxError(
+              seq,
+              'HTTP ${res.statusCode}: ${res.body}',
+            );
+            // Stop pushing further rows out-of-order if a parent row failed.
+            return SyncResult(
+              configured: true,
+              pushed: pushed,
+              pulled: pulled,
+              error: '$table HTTP ${res.statusCode}: ${res.body}',
+            );
+          }
+        }
+
+        if (!_rerunRequested) {
+          // Check once more in case an item was queued right as the loop ended.
+          final remaining = await LocalDb.instance.getPendingOutboxCount();
+          if (remaining == 0) break;
         }
       }
 
