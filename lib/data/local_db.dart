@@ -547,6 +547,71 @@ class LocalDb {
     return latest.values.toList();
   }
 
+  /// Exports EVERYTHING stored in the local database (all 6 tables: products,
+  /// customers, daily_order_entries, payments, returns_breakage, and sync_meta
+  /// as app_kv) in the exact v2 format that `importFullBackup` restores.
+  Future<String> exportFullDatabaseJson() async {
+    final now = IstDate.nowIsoUtc();
+    if (kIsWeb) {
+      await init();
+      final payload = {
+        'app': 'DoodhSetu',
+        'format_version': 2,
+        'exported_at': now,
+        'products': _webProducts
+            .map((e) => {...e.toMap(), 'active': e.active})
+            .toList(),
+        'customers': _webCustomers
+            .map((e) => {...e.toMap(), 'active': e.active})
+            .toList(),
+        'daily_order_entries': _webOrders
+            .map((e) => {...e.toMap(), 'delivered': e.delivered})
+            .toList(),
+        'payments': _webPayments.map((e) => e.toMap()).toList(),
+        'returns_breakage': _webReturns.map((e) => e.toMap()).toList(),
+        'app_kv': _webMeta.entries
+            .where((e) => !_localOnlyMetaKeys.contains(e.key))
+            .map((e) => {'key': e.key, 'value': e.value, 'updated_at': now})
+            .toList(),
+      };
+      return const JsonEncoder.withIndent('  ').convert(payload);
+    }
+
+    final db = await database;
+    final products = await db.query('products');
+    final customers = await db.query('customers');
+    final orders = await db.query('daily_order_entries');
+    final payments = await db.query('payments');
+    final returns = await db.query('returns_breakage');
+    final meta = await db.query('sync_meta');
+
+    final payload = {
+      'app': 'DoodhSetu',
+      'format_version': 2,
+      'exported_at': now,
+      'products': products
+          .map((r) => {...r, 'active': (r['active'] as int?) == 1})
+          .toList(),
+      'customers': customers
+          .map((r) => {...r, 'active': (r['active'] as int?) == 1})
+          .toList(),
+      'daily_order_entries': orders
+          .map((r) => {...r, 'delivered': (r['delivered'] as int?) == 1})
+          .toList(),
+      'payments': payments,
+      'returns_breakage': returns,
+      'app_kv': meta
+          .where((r) => !_localOnlyMetaKeys.contains(r['key'] as String?))
+          .map((r) => {
+                'key': r['key'],
+                'value': r['value'],
+                'updated_at': now,
+              })
+          .toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
   /// Imports a full backup snapshot (format v2 with all tables, or v1 with
   /// `daily_order_entries` only).
   /// Restores products, customers, payments, returns, and `app_kv` settings,

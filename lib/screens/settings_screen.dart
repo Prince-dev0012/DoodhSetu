@@ -4,7 +4,11 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../core/date_utils.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../core/ui_scale.dart';
@@ -86,6 +90,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _statusMessage =
             '${AppStrings.imported}: ${outcome.inserted}  •  ${AppStrings.skippedDuplicates}: ${outcome.skipped}';
       });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = '${AppStrings.importError}: $e';
+      });
+    }
+  }
+
+  Future<void> _exportDatabase() async {
+    try {
+      final jsonText = await LocalDb.instance.exportFullDatabaseJson();
+      final fileName = 'doodhsetu-backup-${IstDate.today()}.json';
+      if (kIsWeb) {
+        final bytes = Uint8List.fromList(utf8.encode(jsonText));
+        await Share.shareXFiles(
+          [XFile.fromData(bytes, name: fileName, mimeType: 'application/json')],
+          subject: fileName,
+        );
+      } else {
+        final dir = await getTemporaryDirectory();
+        final file = File(p.join(dir.path, fileName));
+        await file.writeAsString(jsonText);
+        await Share.shareXFiles(
+          [XFile(file.path, mimeType: 'application/json')],
+          subject: fileName,
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -327,6 +358,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onPressed: _importBackup,
                           icon: const Icon(Icons.upload_file, size: 24),
                           label: Text(AppStrings.importBackup),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 56,
+                        child: OutlinedButton.icon(
+                          onPressed: _exportDatabase,
+                          icon: const Icon(Icons.download, size: 24),
+                          label: Text(AppStrings.exportDatabase),
                         ),
                       ),
                     ],

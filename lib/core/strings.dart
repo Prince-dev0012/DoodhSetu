@@ -161,6 +161,7 @@ class AppStrings {
   static String get nightlyBackup => _t('Nightly Backup', 'રાત્રે બેકઅપ');
   static String get syncNow => _t('Sync Now', 'હમણાં સિંક કરો');
   static String get importBackup => _t('Import Backup', 'બેકઅપ આયાત કરો');
+  static String get exportDatabase => _t('Export Database', 'ડેટાબેઝ એક્સપોર્ટ કરો');
   static String get syncOfflineNote =>
       _t('Offline mode (no Supabase keys in build)', 'ઓફલાઇન મોડ');
   static String get synced => _t('Synced', 'સિંક થયું');
