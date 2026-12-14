@@ -29,6 +29,13 @@ jobs:
           pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges | gzip > "$SQL_FILE"
 
           # 2) App-importable full JSON snapshot (all tables + dealers/prices/Extra/Order/Jama/Baki)
+          HAS_APP_KV=$(psql "$SUPABASE_DB_URL" -t -A -c "SELECT to_regclass('public.app_kv') IS NOT NULL;")
+          if [ "$HAS_APP_KV" = "t" ]; then
+            APP_KV_SQL="COALESCE((SELECT json_agg(t) FROM public.app_kv t), '[]'::json)"
+          else
+            APP_KV_SQL="'[]'::json"
+          fi
+
           psql "$SUPABASE_DB_URL" -t -A -c "
             SELECT json_build_object(
               'app', 'DoodhSetu',
@@ -39,7 +46,7 @@ jobs:
               'daily_order_entries', COALESCE((SELECT json_agg(t) FROM public.daily_order_entries t), '[]'::json),
               'payments', COALESCE((SELECT json_agg(t) FROM public.payments t), '[]'::json),
               'returns_breakage', COALESCE((SELECT json_agg(t) FROM public.returns_breakage t), '[]'::json),
-              'app_kv', COALESCE((SELECT json_agg(t) FROM public.app_kv t), '[]'::json)
+              'app_kv', ${APP_KV_SQL}
             );
           " > "$JSON_FILE"
 
