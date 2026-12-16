@@ -400,10 +400,16 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   Future<void> _editJamaCell(Customer customer) async {
     final cur = _rowJama[customer.id] ?? 0;
+    final prevDate = IstDate.previousDay(_selectedDate);
+    final prevRaw =
+        await LocalDb.instance.getMeta('table_jama_${prevDate}_${customer.id}');
+    final prevVal = prevRaw == null ? 0.0 : (double.tryParse(prevRaw) ?? 0.0);
+    if (!mounted) return;
     final val = await showDialog<String>(
       context: context,
       builder: (_) => _ManualCellDialog(
         title: '${AppStrings.jama} — ${AppStrings.displayName(customer.name)}',
+        subtitle: '${AppStrings.kalNuJama}: ₹${formatTotalQty(prevVal < 0 ? 0 : prevVal)}',
         initialValue: cur <= 0 ? '' : formatTotalQty(cur),
       ),
     );
@@ -418,10 +424,16 @@ class _RegisterScreenState extends State<RegisterScreen>
 
   Future<void> _editBakiCell(Customer customer) async {
     final cur = _rowBaki[customer.id] ?? 0;
+    final prevDate = IstDate.previousDay(_selectedDate);
+    final prevRaw = await LocalDb.instance
+        .getMeta('baki_override_${prevDate}_${customer.id}');
+    final prevVal = prevRaw == null ? 0.0 : (double.tryParse(prevRaw) ?? 0.0);
+    if (!mounted) return;
     final val = await showDialog<String>(
       context: context,
       builder: (_) => _ManualCellDialog(
         title: '${AppStrings.baki} — ${AppStrings.displayName(customer.name)}',
+        subtitle: '${AppStrings.kalNuBaki}: ₹${formatTotalQty(prevVal < 0 ? 0 : prevVal)}',
         initialValue: cur <= 0 ? '' : formatTotalQty(cur),
       ),
     );
@@ -1282,10 +1294,12 @@ class _RegisterScreenState extends State<RegisterScreen>
 
 class _ManualCellDialog extends StatefulWidget {
   final String title;
+  final String? subtitle;
   final String initialValue;
 
   const _ManualCellDialog({
     required this.title,
+    this.subtitle,
     required this.initialValue,
   });
 
@@ -1315,20 +1329,37 @@ class _ManualCellDialogState extends State<_ManualCellDialog> {
           color: LedgerColors.ink,
         ),
       ),
-      content: TextField(
-        controller: _ctrl,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(
-          decimal: true,
-          signed: true,
-        ),
-        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-        decoration: InputDecoration(
-          hintText: '0',
-          filled: true,
-          fillColor: LedgerColors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.subtitle != null) ...[
+            Text(
+              widget.subtitle!,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: LedgerColors.inkMuted,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            decoration: InputDecoration(
+              hintText: '0',
+              filled: true,
+              fillColor: LedgerColors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

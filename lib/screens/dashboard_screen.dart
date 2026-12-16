@@ -376,7 +376,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           Text(
-            'DLU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki}): ₹${formatTotalQty(dluTotal)}',
+            'DNU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki}): ₹${formatTotalQty(dluTotal)}',
             style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w900,

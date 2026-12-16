@@ -41,6 +41,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
   Map<String, double> _prices = {};
   double _jama = 0;
   double _baki = 0;
+  double _yesterdayJama = 0;
+  double _yesterdayBaki = 0;
   bool _loading = true;
   bool _savingJama = false;
   bool _changed = false;
@@ -66,14 +68,22 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     final prices =
         await LocalPrefs.getCustomerProductPrices(widget.customer.id);
     final prevDate = IstDate.previousDay(widget.date);
+    final prevJamaRaw = await LocalDb.instance
+        .getMeta('table_jama_${prevDate}_${widget.customer.id}');
+    final prevJama =
+        prevJamaRaw == null ? 0.0 : (double.tryParse(prevJamaRaw) ?? 0.0);
+    final prevBakiRaw = await LocalDb.instance
+        .getMeta('baki_override_${prevDate}_${widget.customer.id}');
+    final prevBaki =
+        prevBakiRaw == null ? 0.0 : (double.tryParse(prevBakiRaw) ?? 0.0);
+
     final jamaRaw = await LocalDb.instance
         .getMeta('table_jama_${widget.date}_${widget.customer.id}');
     final jama = jamaRaw == null ? 0.0 : (double.tryParse(jamaRaw) ?? 0.0);
 
     var bakiRaw = await LocalDb.instance
         .getMeta('baki_override_${widget.date}_${widget.customer.id}');
-    bakiRaw ??= await LocalDb.instance
-        .getMeta('baki_override_${prevDate}_${widget.customer.id}');
+    bakiRaw ??= prevBakiRaw;
     final baki = bakiRaw == null ? 0.0 : (double.tryParse(bakiRaw) ?? 0.0);
 
     if (!mounted) return;
@@ -82,6 +92,8 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       _prices = prices;
       _jama = jama;
       _baki = baki < 0 ? 0 : baki;
+      _yesterdayJama = prevJama < 0 ? 0 : prevJama;
+      _yesterdayBaki = prevBaki < 0 ? 0 : prevBaki;
       _jamaCtrl.text = jama <= 0 ? '' : formatTotalQty(jama);
       _bakiCtrl.text = _baki <= 0 ? '' : formatTotalQty(_baki);
       _loading = false;
@@ -108,13 +120,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     );
     _changed = true;
     await _load();
-  }
-
-  double _calcOrderTotal() {
-    return widget.products.fold<double>(
-      0,
-      (sum, p) => sum + ((_orders[p.id]?.quantity ?? 0) * _unitPrice(p.id)),
-    );
   }
 
   Future<void> _saveJama() async {
@@ -212,7 +217,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
-    final totalPrice = _calcOrderTotal();
 
     return PopScope(
       canPop: false,
@@ -257,17 +261,9 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                               Text(
                                 '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
                                 style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
                                   color: LedgerColors.ink,
-                                ),
-                              ),
-                              Text(
-                                '₹${formatTotalQty(totalPrice)}',
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: LedgerColors.terracottaDark,
                                 ),
                               ),
                             ],
@@ -302,7 +298,6 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                             ...List.generate(orderedProducts.length, (index) {
                               final p = orderedProducts[index];
                               final qty = _orders[p.id]?.quantity ?? 0;
-                              final linePrice = qty * _unitPrice(p.id);
                               return InkWell(
                                 onTap: () => _editCustomerProductPrice(p),
                                 child: Container(
@@ -335,40 +330,24 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                                                 color: LedgerColors.ink,
                                               ),
                                             ),
-                                            Text(
-                                              [
-                                                if (p.brand.isNotEmpty) p.brand,
-                                                '₹${formatTotalQty(_unitPrice(p.id))}/${AppStrings.unitLabel('piece')}',
-                                              ].join(' • '),
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                color: LedgerColors.inkMuted,
+                                            if (p.brand.isNotEmpty)
+                                              Text(
+                                                p.brand,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  color: LedgerColors.inkMuted,
+                                                ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       ),
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Text(
-                                            '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w800,
-                                              color: LedgerColors.ink,
-                                            ),
-                                          ),
-                                          Text(
-                                            '₹${formatTotalQty(linePrice)}',
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w700,
-                                              color: LedgerColors.terracottaDark,
-                                            ),
-                                          ),
-                                        ],
+                                      Text(
+                                        '${formatTotalQty(qty)} ${AppStrings.unitLabel('piece')}',
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          color: LedgerColors.ink,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -391,6 +370,32 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${AppStrings.kalNuJama}: ₹${formatTotalQty(_yesterdayJama)}',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: LedgerColors.deliveredGreen,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        '${AppStrings.kalNuBaki}: ₹${formatTotalQty(_yesterdayBaki)}',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: LedgerColors.terracottaDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
                                 Row(
                                   children: [
                                     Expanded(

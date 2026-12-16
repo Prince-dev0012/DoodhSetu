@@ -18,6 +18,16 @@
 
 ---
 
+## Demo Video (Offline Demo — No Database Credentials)
+
+<p align="center">
+  <video src="https://github.com/Prince-dev0012/DoodhSetu/raw/main/docs/demo/doodhsetu-demo.mp4" controls width="360"></video>
+</p>
+
+> Direct file: [doodhsetu-demo.mp4](docs/demo/doodhsetu-demo.mp4) (recorded in offline demo mode with sample data only).
+
+---
+
 ## Screenshots
 
 | New Order (Prefilled) | Edit Order | Reports Dashboard | Share Table |
@@ -129,11 +139,15 @@ DoodhSetu/
 
 ---
 
-## Knowledge Base
+## Knowledge Base (Obsidian Vault)
 
+Open the [`knowledgebase/`](knowledgebase/) folder as an **Obsidian Vault** (`00 - Index.md`) for full `[[wikilink]]` navigation, guides, and the complete source codebase:
+
+- [Obsidian Vault Index](knowledgebase/00%20-%20Index.md)
 - [User Guide (Non-Technical)](knowledgebase/user-guide.md)
 - [Technical Architecture](knowledgebase/technical-architecture.md)
 - [Setup & Backup Guide](knowledgebase/setup-and-backup.md)
+- [Full Codebase in Obsidian](knowledgebase/codebase/00%20-%20Codebase%20Index.md)
 
 ---
 

@@ -39,6 +39,10 @@ class _DealersScreenState extends State<DealersScreen> {
   bool _loading = true;
   bool _saving = false;
   bool _removeMode = false;
+  double _prevDnuJama = 0;
+  double _prevDnuBaki = 0;
+  double _prevVijayJama = 0;
+  double _prevVijayBaki = 0;
 
   @override
   void initState() {
@@ -66,6 +70,8 @@ class _DealersScreenState extends State<DealersScreen> {
     setState(() => _loading = true);
     final dealers = await LocalPrefs.getDealers();
     final day = await LocalPrefs.getDealerDay(_selectedDate);
+    final prevDay =
+        await LocalPrefs.getDealerDay(IstDate.previousDay(_selectedDate));
     final amounts = (day['amounts'] as Map<String, double>?) ?? {};
     final notes = (day['notes'] as Map<String, String>?) ?? {};
     final vijayJama = (day['vijay_jama'] as double?) ?? 0;
@@ -89,6 +95,10 @@ class _DealersScreenState extends State<DealersScreen> {
     if (!mounted) return;
     setState(() {
       _dealers = dealers;
+      _prevDnuJama = (prevDay['dlu_jama'] as double?) ?? 0;
+      _prevDnuBaki = (prevDay['dlu_baki'] as double?) ?? 0;
+      _prevVijayJama = (prevDay['vijay_jama'] as double?) ?? 0;
+      _prevVijayBaki = (prevDay['vijay_baki'] as double?) ?? 0;
       _loading = false;
     });
   }
@@ -242,9 +252,9 @@ class _DealersScreenState extends State<DealersScreen> {
     final vijayBaki = _parse(_vijayBakiCtrl);
     buf.writeln('--------------------');
     buf.writeln('${AppStrings.dealersTotal}: ₹${formatTotalQty(dealersTotal)}');
-    buf.writeln('DLU ${AppStrings.jama}: ₹${formatTotalQty(dluJama)}');
-    buf.writeln('DLU ${AppStrings.baki}: ₹${formatTotalQty(dluBaki)}');
-    buf.writeln('DLU Total (Jama - Baki): ₹${formatTotalQty(dluTotal)}');
+    buf.writeln('DNU ${AppStrings.jama}: ₹${formatTotalQty(dluJama)}');
+    buf.writeln('DNU ${AppStrings.baki}: ₹${formatTotalQty(dluBaki)}');
+    buf.writeln('DNU Total (Jama - Baki): ₹${formatTotalQty(dluTotal)}');
     buf.writeln('--------------------');
     buf.writeln('Vijay ${AppStrings.jama}: ₹${formatTotalQty(vijayJama)}');
     buf.writeln('Vijay ${AppStrings.baki}: ₹${formatTotalQty(vijayBaki)}');
@@ -509,7 +519,7 @@ class _DealersScreenState extends State<DealersScreen> {
 
                         const SizedBox(height: 12),
 
-                        // DLU Box (separate manual Jama & Baki -> Total = Jama - Baki)
+                        // DNU Box (separate manual Jama & Baki -> Total = Jama - Baki)
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -524,14 +534,40 @@ class _DealersScreenState extends State<DealersScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               const Text(
-                                'DLU',
+                                'DNU',
                                 style: TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w900,
                                   color: LedgerColors.ink,
                                 ),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${AppStrings.kalNuJama}: ₹${formatTotalQty(_prevDnuJama)}',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: LedgerColors.deliveredGreen,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '${AppStrings.kalNuBaki}: ₹${formatTotalQty(_prevDnuBaki)}',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: LedgerColors.terracottaDark,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
                               Row(
                                 children: [
                                   Expanded(
@@ -547,7 +583,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                         color: LedgerColors.deliveredGreen,
                                       ),
                                       decoration: InputDecoration(
-                                        labelText: 'DLU ${AppStrings.jama}',
+                                        labelText: 'DNU ${AppStrings.jama}',
                                         prefixText: '₹',
                                         filled: true,
                                         fillColor: LedgerColors.white,
@@ -573,7 +609,7 @@ class _DealersScreenState extends State<DealersScreen> {
                                         color: LedgerColors.terracottaDark,
                                       ),
                                       decoration: InputDecoration(
-                                        labelText: 'DLU ${AppStrings.baki}',
+                                        labelText: 'DNU ${AppStrings.baki}',
                                         prefixText: '₹',
                                         filled: true,
                                         fillColor: LedgerColors.white,
@@ -589,7 +625,7 @@ class _DealersScreenState extends State<DealersScreen> {
                               ),
                               const SizedBox(height: 8),
                               _CalcRow(
-                                label: 'DLU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki})',
+                                label: 'DNU ${AppStrings.total} (${AppStrings.jama} − ${AppStrings.baki})',
                                 value: '₹${formatTotalQty(dluTotal)}',
                                 color: LedgerColors.ink,
                               ),
@@ -621,7 +657,33 @@ class _DealersScreenState extends State<DealersScreen> {
                                   color: LedgerColors.ink,
                                 ),
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${AppStrings.kalNuJama}: ₹${formatTotalQty(_prevVijayJama)}',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: LedgerColors.terracottaDark,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '${AppStrings.kalNuBaki}: ₹${formatTotalQty(_prevVijayBaki)}',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: LedgerColors.deliveredGreen,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
                               Row(
                                 children: [
                                   Expanded(
