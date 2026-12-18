@@ -122,6 +122,13 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
     await _load();
   }
 
+  double _calcOrderTotal() {
+    return widget.products.fold<double>(
+      0,
+      (sum, p) => sum + ((_orders[p.id]?.quantity ?? 0) * _unitPrice(p.id)),
+    );
+  }
+
   Future<void> _saveJama() async {
     final val = double.tryParse(_jamaCtrl.text.trim()) ?? 0;
     final bakiVal = double.tryParse(_bakiCtrl.text.trim()) ?? 0;
@@ -217,6 +224,7 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
       0,
       (sum, p) => sum + (_orders[p.id]?.quantity ?? 0),
     );
+    final totalPrice = _calcOrderTotal();
 
     return PopScope(
       canPop: false,
@@ -261,9 +269,17 @@ class _CustomerOrderViewScreenState extends State<CustomerOrderViewScreen> {
                               Text(
                                 '${AppStrings.total}: ${formatTotalQty(totalQty)} ${AppStrings.unitLabel('piece')}',
                                 style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
                                   color: LedgerColors.ink,
+                                ),
+                              ),
+                              Text(
+                                '₹${formatTotalQty(totalPrice)}',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: LedgerColors.terracottaDark,
                                 ),
                               ),
                             ],
